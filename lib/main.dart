@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'cubit/lens_cubit.dart';
-import 'screens/lens_home_screen.dart';
+import 'screens/splash_screen.dart';
 import 'theme/lensiq_theme.dart';
 
 void main() {
@@ -38,7 +38,7 @@ class LensIQApp extends StatelessWidget {
           ),
           useMaterial3: true,
         ),
-        home: const LensHomeScreen(),
+        home: const SplashScreen(),
       ),
     );
   }
