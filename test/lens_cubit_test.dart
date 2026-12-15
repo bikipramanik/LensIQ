@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:lensiq/cubit/lens_cubit.dart';
 import 'package:lensiq/cubit/lens_state.dart';
 import 'package:lensiq/models/scan_history_item.dart';
+import 'package:lensiq/services/gemini_ai_service.dart';
 import 'package:lensiq/services/image_file_storage.dart';
 import 'package:lensiq/services/scan_history_storage.dart';
 import 'package:lensiq/services/settings_storage.dart';
@@ -102,6 +106,24 @@ void main() {
 
   test('Mode switching on new capture updates in place without duplicates', () async {
     final fileStorage = _InMemoryImageFileStorage();
+    final geminiService = GeminiAiService(
+      envApiKeyOverride: 'test-key',
+      clientFactory: () => MockClient.streaming((_, _) async {
+        final sse = 'data: ${jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': 'HIGHLIGHT: Summary ready\n\n- Key point'},
+                ],
+              },
+            },
+          ],
+        })}\n\ndata: [DONE]\n\n';
+        return http.StreamedResponse(Stream.value(utf8.encode(sse)), 200);
+      }),
+    );
+
     final cubit = LensCubit(
       pickImage: (_) async => XFile.fromData(
         Uint8List.fromList([10, 20, 30]),
@@ -112,17 +134,19 @@ void main() {
         secureStore: _FakeSecureStore(),
         isWebOverride: false,
       ),
+      geminiService: geminiService,
       autoLoad: false,
     );
     addTearDown(cubit.close);
 
     await cubit.pickImage(ImageSource.gallery);
+    await Future<void>.delayed(Duration.zero);
     expect(cubit.state.scanHistory.length, 1);
     final originalId = cubit.state.activeScanId;
     expect(originalId, isNotNull);
 
     // Switch mode and bookmark; should still be 1 item, not duplicated
-    cubit.selectMode(AnalysisMode.summarize);
+    await cubit.selectMode(AnalysisMode.summarize);
     expect(cubit.state.scanHistory.length, 1);
     expect(cubit.state.activeScanId, originalId);
     expect(cubit.state.scanHistory.first.mode, AnalysisMode.summarize);
@@ -272,5 +296,94 @@ void main() {
     expect(cubit.state.scanHistory, isEmpty);
     expect(cubit.state.activeScanId, isNull);
     expect(fileStorage.files, isEmpty);
+  });
+
+  test('Gemini streaming updates state, handles missing key, and cancels stale requests on mode switch', () async {
+    var apiCalls = 0;
+    final firstChunkController = StreamController<List<int>>();
+
+    final geminiService = GeminiAiService(
+      envApiKeyOverride: 'env-test-key',
+      clientFactory: () => MockClient.streaming((_, _) async {
+        apiCalls += 1;
+        if (apiCalls == 1) {
+          return http.StreamedResponse(firstChunkController.stream, 200);
+        }
+        final sse = 'data: ${jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': 'HIGHLIGHT: Second mode result\n\n**Done**'},
+                ],
+              },
+            },
+          ],
+        })}\n\ndata: [DONE]\n\n';
+        return http.StreamedResponse(Stream.value(utf8.encode(sse)), 200);
+      }),
+    );
+
+    final cubit = LensCubit(
+      pickImage: (_) async => XFile.fromData(
+        Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+        name: 'equation.png',
+      ),
+      historyStorage: ScanHistoryStorage(
+        imageFileStorage: _InMemoryImageFileStorage(),
+      ),
+      settingsStorage: SettingsStorage(
+        secureStore: _FakeSecureStore(),
+        isWebOverride: false,
+      ),
+      geminiService: geminiService,
+      autoLoad: false,
+    );
+    addTearDown(() async {
+      await firstChunkController.close();
+      await cubit.close();
+    });
+
+    await cubit.pickImage(ImageSource.camera);
+    expect(cubit.state.isAnalyzing, isTrue);
+
+    // Switch mode before first stream finishes -> cancels first, runs second
+    await cubit.selectMode(AnalysisMode.extractData);
+    expect(cubit.state.isAnalyzing, isFalse);
+    expect(cubit.state.streamedHighlight, 'Second mode result');
+    expect(cubit.state.scanHistory.first.answer, '**Done**');
+
+    // Switching tabs must NOT trigger extra API calls
+    final callsBeforeTabSwitch = apiCalls;
+    cubit.selectTab(1);
+    cubit.selectTab(0);
+    expect(apiCalls, callsBeforeTabSwitch);
+  });
+
+  test('Missing API key sets errorMessage and isMissingApiKeyError without mock fallback', () async {
+    final cubit = LensCubit(
+      pickImage: (_) async => XFile.fromData(
+        Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+        name: 'nokey.png',
+      ),
+      historyStorage: ScanHistoryStorage(
+        imageFileStorage: _InMemoryImageFileStorage(),
+      ),
+      settingsStorage: SettingsStorage(
+        secureStore: _FakeSecureStore(),
+        isWebOverride: false,
+      ),
+      geminiService: GeminiAiService(envApiKeyOverride: ''),
+      autoLoad: false,
+    );
+    addTearDown(cubit.close);
+
+    await cubit.pickImage(ImageSource.gallery);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cubit.state.isAnalyzing, isFalse);
+    expect(cubit.state.isMissingApiKeyError, isTrue);
+    expect(cubit.state.errorMessage, contains('Settings'));
+    expect(cubit.buildCurrentInsight().isMockPreview, isFalse);
   });
 }

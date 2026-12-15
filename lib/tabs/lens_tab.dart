@@ -23,9 +23,13 @@ class LensTab extends StatelessWidget {
     this.isLoadingImage = false,
     this.isAnalyzing = false,
     this.errorMessage,
+    this.isMissingApiKeyError = false,
     this.customPrompt = '',
     this.onCustomPromptChanged,
+    this.onSubmitCustomPrompt,
     this.onDismissError,
+    this.onRetry,
+    this.onOpenSettings,
     required this.onModeSelected,
     required this.onClearCapturedImage,
     required this.onBookmarkTap,
@@ -44,9 +48,13 @@ class LensTab extends StatelessWidget {
   final bool isLoadingImage;
   final bool isAnalyzing;
   final String? errorMessage;
+  final bool isMissingApiKeyError;
   final String customPrompt;
   final ValueChanged<String>? onCustomPromptChanged;
+  final VoidCallback? onSubmitCustomPrompt;
   final VoidCallback? onDismissError;
+  final VoidCallback? onRetry;
+  final VoidCallback? onOpenSettings;
   final ValueChanged<AnalysisMode> onModeSelected;
   final VoidCallback onClearCapturedImage;
   final VoidCallback onBookmarkTap;
@@ -89,9 +97,13 @@ class LensTab extends StatelessWidget {
                     isBookmarked: isCurrentInsightBookmarked,
                     isAnalyzing: isAnalyzing,
                     errorMessage: errorMessage,
+                    isMissingApiKeyError: isMissingApiKeyError,
                     customPrompt: customPrompt,
                     onCustomPromptChanged: onCustomPromptChanged,
+                    onSubmitCustomPrompt: onSubmitCustomPrompt,
                     onDismissError: onDismissError,
+                    onRetry: onRetry,
+                    onOpenSettings: onOpenSettings,
                     onBookmarkTap: onBookmarkTap,
                     onActionTap: onActionTap,
                   ),

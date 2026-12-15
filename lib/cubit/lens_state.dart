@@ -72,6 +72,9 @@ class LensState {
     this.isLoadingHistory = false,
     this.isLoadingImage = false,
     this.isAnalyzing = false,
+    this.streamedResponse = '',
+    this.streamedHighlight,
+    this.isMissingApiKeyError = false,
     this.errorMessage,
   });
 
@@ -91,6 +94,9 @@ class LensState {
   final bool isLoadingHistory;
   final bool isLoadingImage;
   final bool isAnalyzing;
+  final String streamedResponse;
+  final String? streamedHighlight;
+  final bool isMissingApiKeyError;
   final String? errorMessage;
 
   bool get hasActiveImage =>
@@ -132,6 +138,10 @@ class LensState {
     bool? isLoadingHistory,
     bool? isLoadingImage,
     bool? isAnalyzing,
+    String? streamedResponse,
+    String? streamedHighlight,
+    bool clearStreamedResponse = false,
+    bool? isMissingApiKeyError,
     String? errorMessage,
     bool clearErrorMessage = false,
   }) {
@@ -162,6 +172,13 @@ class LensState {
       isLoadingHistory: isLoadingHistory ?? this.isLoadingHistory,
       isLoadingImage: isLoadingImage ?? this.isLoadingImage,
       isAnalyzing: isAnalyzing ?? this.isAnalyzing,
+      streamedResponse: clearStreamedResponse
+          ? ''
+          : (streamedResponse ?? this.streamedResponse),
+      streamedHighlight: clearStreamedResponse
+          ? null
+          : (streamedHighlight ?? this.streamedHighlight),
+      isMissingApiKeyError: isMissingApiKeyError ?? this.isMissingApiKeyError,
       errorMessage:
           clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );
@@ -188,6 +205,9 @@ class LensState {
           isLoadingHistory == other.isLoadingHistory &&
           isLoadingImage == other.isLoadingImage &&
           isAnalyzing == other.isAnalyzing &&
+          streamedResponse == other.streamedResponse &&
+          streamedHighlight == other.streamedHighlight &&
+          isMissingApiKeyError == other.isMissingApiKeyError &&
           errorMessage == other.errorMessage;
 
   @override
@@ -214,6 +234,9 @@ class LensState {
         isLoadingHistory,
         isLoadingImage,
         isAnalyzing,
+        streamedResponse,
+        streamedHighlight,
+        isMissingApiKeyError,
         errorMessage,
       );
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -5,6 +7,8 @@ import 'package:image_picker/image_picker.dart';
 
 import '../models/scan_history_item.dart';
 import '../services/ai_analysis_service.dart';
+import '../services/gemini_ai_service.dart';
+import '../services/gemini_prompt_builder.dart';
 import '../services/image_file_storage.dart';
 import '../services/scan_history_storage.dart';
 import '../services/settings_storage.dart';
@@ -17,7 +21,7 @@ typedef PickImageCallback = Future<XFile?> Function(ImageSource source);
 typedef DeletedHistoryRecord = ({ScanHistoryItem item, int index});
 
 /// UI Cubit managing active mode selection, bottom tab, captured image,
-/// offline scan history, settings, and insight actions.
+/// live Gemini streaming analysis, offline scan history, and settings.
 class LensCubit extends Cubit<LensState> {
   LensCubit({
     PickImageCallback? pickImage,
@@ -25,12 +29,14 @@ class LensCubit extends Cubit<LensState> {
     ImageFileStorage? imageFileStorage,
     SettingsStorage? settingsStorage,
     AiAnalysisService? aiService,
+    GeminiAiService? geminiService,
     bool autoLoad = true,
   })  : _pickImage = pickImage ?? _defaultPickImage,
         _historyStorage = historyStorage ??
             ScanHistoryStorage(imageFileStorage: imageFileStorage),
         _settingsStorage = settingsStorage ?? SettingsStorage(),
         _aiService = aiService ?? const MockAiAnalysisService(),
+        _geminiService = geminiService ?? GeminiAiService(),
         super(
           LensState(
             isEnvApiKeyConfigured: kEnvGeminiApiKey.trim().isNotEmpty,
@@ -46,6 +52,7 @@ class LensCubit extends Cubit<LensState> {
   final ScanHistoryStorage _historyStorage;
   final SettingsStorage _settingsStorage;
   final AiAnalysisService _aiService;
+  final GeminiAiService _geminiService;
 
   ImageFileStorage get _imageFileStorage => _historyStorage.imageFileStorage;
 
@@ -57,6 +64,10 @@ class LensCubit extends Cubit<LensState> {
   bool _apiKeyModified = false;
   bool _languageModified = false;
   bool _outputLengthModified = false;
+
+  int _analysisGeneration = 0;
+  GeminiCancelToken? _activeCancelToken;
+  StreamSubscription<String>? _analysisSubscription;
 
   static Future<XFile?> _defaultPickImage(ImageSource source) {
     return ImagePicker().pickImage(
@@ -72,6 +83,20 @@ class LensCubit extends Cubit<LensState> {
     return '${now.microsecondsSinceEpoch}_$_idSequence';
   }
 
+  Future<void> _cancelActiveAnalysis() async {
+    _analysisGeneration += 1;
+    _activeCancelToken?.cancel();
+    _activeCancelToken = null;
+    await _analysisSubscription?.cancel();
+    _analysisSubscription = null;
+  }
+
+  @override
+  Future<void> close() async {
+    await _cancelActiveAnalysis();
+    return super.close();
+  }
+
   Future<void> loadHistory() async {
     if (isClosed) return;
     emit(state.copyWith(isLoadingHistory: true));
@@ -84,8 +109,6 @@ class LensCubit extends Cubit<LensState> {
         return;
       }
 
-      // Merge any items captured before startup loading completed without
-      // overwriting them or resurrecting items deleted mid-load.
       final existingIds = state.scanHistory.map((item) => item.id).toSet();
       final merged = <ScanHistoryItem>[
         ...state.scanHistory,
@@ -132,7 +155,12 @@ class LensCubit extends Cubit<LensState> {
   Future<void> updateApiKey(String apiKey) async {
     _apiKeyModified = true;
     final trimmed = apiKey.trim();
-    emit(state.copyWith(apiKey: trimmed));
+    emit(
+      state.copyWith(
+        apiKey: trimmed,
+        isMissingApiKeyError: false,
+      ),
+    );
     try {
       await _settingsStorage.saveApiKey(trimmed);
     } catch (_) {
@@ -161,43 +189,76 @@ class LensCubit extends Cubit<LensState> {
   }
 
   void updateCustomPrompt(String prompt) {
-    final trimmed = prompt.trim();
-    final activeItem = state.activeScanItem;
-    if (activeItem != null &&
-        !activeItem.isBookmarked &&
-        activeItem.id == _sessionScanId &&
-        state.selectedMode == AnalysisMode.askAnything) {
-      final insight = _aiService.buildInsight(
-        mode: AnalysisMode.askAnything,
-        imageBytes: state.capturedImageBytes,
-        imagePath: state.capturedImagePath,
-        imageName: state.capturedImageName,
-        language: state.aiLanguage,
-        outputLength: state.outputLength,
-        customPrompt: trimmed,
-      );
-      final updatedItem = activeItem.copyWith(
-        highlight: insight.highlight,
-        answer: insight.formattedCopyText,
-        customPrompt: trimmed,
-      );
-      final updatedHistory = state.scanHistory
-          .map((item) => item.id == activeItem.id ? updatedItem : item)
-          .toList(growable: false);
-      emit(
-        state.copyWith(
-          customPrompt: prompt,
-          scanHistory: updatedHistory,
-        ),
-      );
-      _persistHistory(updatedHistory);
-      return;
-    }
     emit(state.copyWith(customPrompt: prompt));
   }
 
-  /// Builds the current [AiInsightContent] via the injected [AiAnalysisService].
+  /// Submits the custom prompt in Ask Anything mode (or re-analyzes the active image).
+  Future<void> submitCustomPrompt() async {
+    if (!state.hasActiveImage) return;
+    await analyzeCurrentImage();
+  }
+
+  /// Retries the current image analysis in the selected mode.
+  Future<void> retryAnalysis() async {
+    if (!state.hasActiveImage) return;
+    await analyzeCurrentImage();
+  }
+
+  /// Builds the current [AiInsightContent] for display in `AiInsightCard`.
   AiInsightContent buildCurrentInsight() {
+    if (state.hasActiveImage) {
+      if (state.isAnalyzing || state.streamedResponse.isNotEmpty) {
+        final parsed = GeminiPromptBuilder.parseHighlightAndBody(
+          state.streamedResponse,
+        );
+        return AiInsightContent.fromGeminiResult(
+          mode: state.selectedMode,
+          highlight: state.streamedHighlight ?? parsed.highlight,
+          markdownBody: parsed.body,
+          sourceTitle: state.capturedImageName,
+          isStreaming: state.isAnalyzing,
+        );
+      }
+
+      final active = state.activeScanItem;
+      if (active != null &&
+          active.mode == state.selectedMode &&
+          active.answer.trim().isNotEmpty &&
+          state.errorMessage == null) {
+        final isLegacyMock = active.answer.contains('Mock Preview') ||
+            active.answer.contains('requires Gemini AI');
+        if (!isLegacyMock) {
+          return AiInsightContent.fromGeminiResult(
+            mode: active.mode,
+            highlight: active.highlight,
+            markdownBody: active.answer,
+            sourceTitle: active.title,
+            isStreaming: false,
+          );
+        }
+        return _aiService.buildInsight(
+          mode: state.selectedMode,
+          imageBytes: state.capturedImageBytes,
+          imagePath: state.capturedImagePath,
+          imageName: state.capturedImageName,
+          restoredItem: active,
+          language: state.aiLanguage,
+          outputLength: state.outputLength,
+          customPrompt: state.customPrompt,
+        );
+      }
+
+      return AiInsightContent.fromGeminiResult(
+        mode: state.selectedMode,
+        highlight: state.errorMessage != null
+            ? 'Unable to complete Gemini analysis'
+            : 'Ready to analyze "${state.capturedImageName ?? 'Captured Scan'}"',
+        markdownBody: '',
+        sourceTitle: state.capturedImageName,
+        isStreaming: false,
+      );
+    }
+
     return _aiService.buildInsight(
       mode: state.selectedMode,
       imageBytes: state.capturedImageBytes,
@@ -210,83 +271,321 @@ class LensCubit extends Cubit<LensState> {
     );
   }
 
-  void selectMode(AnalysisMode mode) {
+  /// Runs live Gemini streaming analysis on the currently active image,
+  /// cancelling any outdated in-flight request first.
+  Future<void> analyzeCurrentImage() async {
+    if (!state.hasActiveImage || isClosed) return;
+
+    await _cancelActiveAnalysis();
+    if (isClosed) return;
+
+    final generation = ++_analysisGeneration;
+    final mode = state.selectedMode;
+    final imageName = state.capturedImageName ?? 'Captured Scan';
+    final customPrompt = state.customPrompt;
+
+    var bytes = state.capturedImageBytes;
+    if ((bytes == null || bytes.isEmpty) &&
+        state.capturedImagePath != null &&
+        state.capturedImagePath!.isNotEmpty) {
+      bytes = await _imageFileStorage.readImage(state.capturedImagePath!);
+      if (isClosed || generation != _analysisGeneration) return;
+      if (bytes != null && bytes.isNotEmpty) {
+        emit(state.copyWith(capturedImageBytes: bytes));
+      }
+    }
+
+    if (bytes == null || bytes.isEmpty) {
+      emit(
+        state.copyWith(
+          isAnalyzing: false,
+          errorMessage: 'Image data is unavailable. Please re-upload or snap again.',
+          isMissingApiKeyError: false,
+        ),
+      );
+      return;
+    }
+
+    final token = GeminiCancelToken();
+    _activeCancelToken = token;
+
+    emit(
+      state.copyWith(
+        isAnalyzing: true,
+        clearStreamedResponse: true,
+        clearErrorMessage: true,
+        isMissingApiKeyError: false,
+        clearInsightAction: true,
+      ),
+    );
+
+    final buffer = StringBuffer();
+    final completer = Completer<void>();
+
+    _analysisSubscription = _geminiService
+        .streamAnalyzeImage(
+          imageBytes: bytes,
+          imageName: imageName,
+          mode: mode,
+          language: state.aiLanguage,
+          outputLength: state.outputLength,
+          settingsApiKey: state.apiKey,
+          customPrompt: customPrompt,
+          cancelToken: token,
+        )
+        .listen(
+      (chunk) {
+        if (isClosed || generation != _analysisGeneration || token.isCancelled) {
+          return;
+        }
+        buffer.write(chunk);
+        final raw = buffer.toString();
+        final parsed = GeminiPromptBuilder.parseHighlightAndBody(raw);
+        emit(
+          state.copyWith(
+            streamedResponse: raw,
+            streamedHighlight: parsed.highlight,
+          ),
+        );
+      },
+      onError: (Object error) {
+        if (isClosed || generation != _analysisGeneration) {
+          if (!completer.isCompleted) completer.complete();
+          return;
+        }
+        if (error is GeminiServiceException &&
+            error.kind == GeminiErrorKind.cancelled) {
+          if (!completer.isCompleted) completer.complete();
+          return;
+        }
+
+        final message = error is GeminiServiceException
+            ? error.message
+            : 'Failed to analyze image with Gemini. Please try again.';
+        final missingOrInvalidKey = error is GeminiServiceException &&
+            (error.kind == GeminiErrorKind.missingApiKey ||
+                error.kind == GeminiErrorKind.invalidApiKey);
+
+        emit(
+          state.copyWith(
+            isAnalyzing: false,
+            errorMessage: message,
+            isMissingApiKeyError: missingOrInvalidKey,
+          ),
+        );
+        if (!completer.isCompleted) completer.complete();
+      },
+      onDone: () async {
+        if (isClosed || generation != _analysisGeneration || token.isCancelled) {
+          if (!completer.isCompleted) completer.complete();
+          return;
+        }
+
+        final raw = buffer.toString().trim();
+        if (raw.isEmpty) {
+          emit(
+            state.copyWith(
+              isAnalyzing: false,
+              errorMessage:
+                  state.errorMessage ?? 'Gemini returned an empty response.',
+            ),
+          );
+          if (!completer.isCompleted) completer.complete();
+          return;
+        }
+
+        final parsed = GeminiPromptBuilder.parseHighlightAndBody(raw);
+        final highlight = parsed.highlight ?? '${mode.label} Result';
+        final answerBody = parsed.body.isNotEmpty ? parsed.body : raw;
+
+        await _saveCompletedAnalysisToHistory(
+          mode: mode,
+          highlight: highlight,
+          answer: answerBody,
+          imageBytes: bytes!,
+          imageName: imageName,
+          customPrompt: customPrompt,
+        );
+
+        if (!isClosed && generation == _analysisGeneration) {
+          emit(
+            state.copyWith(
+              isAnalyzing: false,
+              streamedResponse: raw,
+              streamedHighlight: highlight,
+              clearErrorMessage: true,
+              isMissingApiKeyError: false,
+            ),
+          );
+        }
+        if (!completer.isCompleted) completer.complete();
+      },
+      cancelOnError: true,
+    );
+
+    await completer.future;
+  }
+
+  Future<void> _saveCompletedAnalysisToHistory({
+    required AnalysisMode mode,
+    required String highlight,
+    required String answer,
+    required Uint8List imageBytes,
+    required String imageName,
+    required String customPrompt,
+  }) async {
+    final activeItem = state.activeScanItem;
+    if (activeItem != null &&
+        !activeItem.isBookmarked &&
+        activeItem.id == _sessionScanId) {
+      final updatedItem = activeItem.copyWith(
+        mode: mode,
+        highlight: highlight,
+        answer: answer,
+        customPrompt:
+            mode == AnalysisMode.askAnything && customPrompt.trim().isNotEmpty
+                ? customPrompt.trim()
+                : null,
+        clearCustomPrompt: mode != AnalysisMode.askAnything,
+      );
+      final candidate = state.scanHistory
+          .map((item) => item.id == activeItem.id ? updatedItem : item)
+          .toList(growable: false);
+      final retained = await _persistHistory(candidate);
+      if (!isClosed) {
+        emit(
+          state.copyWith(
+            scanHistory: retained,
+            activeScanId: updatedItem.id,
+          ),
+        );
+      }
+      return;
+    }
+
+    final existingMatch = _findMatchingScanForMode(mode);
+    if (existingMatch != null) {
+      final updatedItem = existingMatch.copyWith(
+        highlight: highlight,
+        answer: answer,
+        customPrompt:
+            mode == AnalysisMode.askAnything && customPrompt.trim().isNotEmpty
+                ? customPrompt.trim()
+                : null,
+        clearCustomPrompt: mode != AnalysisMode.askAnything,
+      );
+      final candidate = state.scanHistory
+          .map((item) => item.id == existingMatch.id ? updatedItem : item)
+          .toList(growable: false);
+      final retained = await _persistHistory(candidate);
+      if (!isClosed) {
+        emit(
+          state.copyWith(
+            scanHistory: retained,
+            activeScanId: updatedItem.id,
+          ),
+        );
+      }
+      return;
+    }
+
+    final now = DateTime.now();
+    final scanId = _nextScanId(now);
+    var savedPath = state.capturedImagePath;
+    if ((savedPath == null || savedPath.isEmpty) &&
+        _imageFileStorage.supportsFiles) {
+      savedPath = await _imageFileStorage.saveImage(
+        scanId,
+        imageBytes,
+        preferredName: imageName,
+      );
+    }
+
+    final newItem = ScanHistoryItem(
+      id: scanId,
+      mode: mode,
+      title: imageName.isNotEmpty ? imageName : 'Captured Scan',
+      highlight: highlight,
+      answer: answer,
+      createdAt: now,
+      imageBytes: savedPath == null ? imageBytes : null,
+      imagePath: savedPath,
+      customPrompt:
+          mode == AnalysisMode.askAnything && customPrompt.trim().isNotEmpty
+              ? customPrompt.trim()
+              : null,
+    );
+    _sessionScanId = newItem.id;
+    _historyClearedByUser = false;
+
+    final candidate = [newItem, ...state.scanHistory];
+    final retained = await _persistHistory(candidate);
+    if (!isClosed) {
+      emit(
+        state.copyWith(
+          scanHistory: retained,
+          activeScanId: newItem.id,
+          capturedImagePath: savedPath ?? state.capturedImagePath,
+        ),
+      );
+    }
+  }
+
+  Future<void> selectMode(AnalysisMode mode) async {
+    if (state.selectedMode == mode && !state.hasActiveImage) return;
+
+    await _cancelActiveAnalysis();
+    if (isClosed) return;
+
     if (!state.hasActiveImage) {
       emit(
         state.copyWith(
           selectedMode: mode,
           clearInsightAction: true,
           clearActiveScanId: true,
+          clearStreamedResponse: true,
           clearErrorMessage: true,
+          isAnalyzing: false,
+          isMissingApiKeyError: false,
         ),
       );
       return;
     }
 
-    // If an existing scan in history matches the active image and new mode,
-    // re-link to it instead of duplicating entries.
+    // Re-link to an existing analyzed scan for (image, mode) if present,
+    // avoiding duplicate API calls when toggling back and forth.
     final existingMatch = _findMatchingScanForMode(mode);
-    if (existingMatch != null) {
+    if (existingMatch != null &&
+        existingMatch.answer.trim().isNotEmpty &&
+        !existingMatch.answer.contains('Mock Preview') &&
+        !existingMatch.answer.contains('requires Gemini AI')) {
       emit(
         state.copyWith(
           selectedMode: mode,
           activeScanId: existingMatch.id,
+          isAnalyzing: false,
+          clearStreamedResponse: true,
           clearInsightAction: true,
           clearErrorMessage: true,
+          isMissingApiKeyError: false,
         ),
       );
       return;
     }
 
-    // If the active scan was captured in this session and isn't bookmarked yet,
-    // update it in place so switching modes doesn't create duplicate scans.
-    final activeItem = state.activeScanItem;
-    if (activeItem != null &&
-        !activeItem.isBookmarked &&
-        activeItem.id == _sessionScanId) {
-      final insight = _aiService.buildInsight(
-        mode: mode,
-        imageBytes: state.capturedImageBytes,
-        imagePath: state.capturedImagePath,
-        imageName: state.capturedImageName,
-        language: state.aiLanguage,
-        outputLength: state.outputLength,
-        customPrompt: state.customPrompt,
-      );
-      final updatedItem = activeItem.copyWith(
-        mode: mode,
-        highlight: insight.highlight,
-        answer: insight.formattedCopyText,
-        customPrompt:
-            mode == AnalysisMode.askAnything ? state.customPrompt : null,
-        clearCustomPrompt: mode != AnalysisMode.askAnything,
-      );
-      final updatedHistory = state.scanHistory
-          .map((item) => item.id == activeItem.id ? updatedItem : item)
-          .toList(growable: false);
-
-      emit(
-        state.copyWith(
-          selectedMode: mode,
-          scanHistory: updatedHistory,
-          activeScanId: updatedItem.id,
-          clearInsightAction: true,
-          clearErrorMessage: true,
-        ),
-      );
-      _persistHistory(updatedHistory);
-      return;
-    }
-
-    // Preserve any opened/bookmarked scan untouched while previewing another mode.
     emit(
       state.copyWith(
         selectedMode: mode,
         clearInsightAction: true,
-        clearActiveScanId: true,
+        clearStreamedResponse: true,
         clearErrorMessage: true,
+        isAnalyzing: false,
+        isMissingApiKeyError: false,
+        clearActiveScanId: state.activeScanItem?.isBookmarked == true,
       ),
     );
+
+    await analyzeCurrentImage();
   }
 
   ScanHistoryItem? _findMatchingScanForMode(AnalysisMode mode) {
@@ -323,13 +622,17 @@ class LensCubit extends Cubit<LensState> {
   }
 
   void clearError() {
-    if (state.errorMessage != null) {
-      emit(state.copyWith(clearErrorMessage: true));
+    if (state.errorMessage != null || state.isMissingApiKeyError) {
+      emit(
+        state.copyWith(
+          clearErrorMessage: true,
+          isMissingApiKeyError: false,
+        ),
+      );
     }
   }
 
-  /// Picks an image from [source], persists it locally (when supported), and
-  /// saves a scan entry to offline history.
+  /// Picks an image from [source], persists it locally, and starts Gemini analysis.
   Future<String?> pickImage(ImageSource source) async {
     emit(state.copyWith(isLoadingImage: true, clearErrorMessage: true));
     try {
@@ -350,6 +653,9 @@ class LensCubit extends Cubit<LensState> {
         return message;
       }
 
+      await _cancelActiveAnalysis();
+      if (isClosed) return null;
+
       final now = DateTime.now();
       final scanId = _nextScanId(now);
       final savedPath = await _imageFileStorage.saveImage(
@@ -361,7 +667,6 @@ class LensCubit extends Cubit<LensState> {
       final newItem = _buildHistoryItem(
         id: scanId,
         createdAt: now,
-        // Keep bytes in item only when local file storage isn't active (e.g., Web/tests).
         bytes: savedPath == null ? bytes : null,
         imagePath: savedPath,
         fileName: file.name,
@@ -382,13 +687,18 @@ class LensCubit extends Cubit<LensState> {
             activeScanId: newItem.id,
             scanHistory: policy.retained,
             isLoadingImage: false,
+            clearStreamedResponse: true,
             clearInsightAction: true,
             clearErrorMessage: true,
+            isMissingApiKeyError: false,
           ),
         );
       }
 
       await _persistHistory(candidateHistory);
+      if (!isClosed) {
+        unawaited(analyzeCurrentImage());
+      }
       return null;
     } on PlatformException catch (e) {
       final message = e.message ?? 'Unable to access ${source.name}.';
@@ -405,20 +715,27 @@ class LensCubit extends Cubit<LensState> {
     }
   }
 
-  void clearCapturedImage() {
+  Future<void> clearCapturedImage() async {
+    await _cancelActiveAnalysis();
+    if (isClosed) return;
     _sessionScanId = null;
     emit(
       state.copyWith(
         clearCapturedImage: true,
         clearActiveScanId: true,
+        clearStreamedResponse: true,
         clearInsightAction: true,
         clearErrorMessage: true,
+        isAnalyzing: false,
+        isMissingApiKeyError: false,
       ),
     );
   }
 
-  /// Restores a past scan into the active Lens tab.
+  /// Restores a past scan into the active Lens tab without re-calling Gemini.
   Future<void> openHistoryItem(ScanHistoryItem item) async {
+    await _cancelActiveAnalysis();
+    if (isClosed) return;
     _sessionScanId = null;
     emit(
       state.copyWith(
@@ -430,8 +747,11 @@ class LensCubit extends Cubit<LensState> {
         activeScanId: item.id,
         customPrompt: item.customPrompt ?? state.customPrompt,
         clearCapturedImage: !item.hasImage,
+        clearStreamedResponse: true,
         clearInsightAction: true,
         clearErrorMessage: true,
+        isAnalyzing: false,
+        isMissingApiKeyError: false,
       ),
     );
 
@@ -474,8 +794,6 @@ class LensCubit extends Cubit<LensState> {
       return toggleBookmark(activeId);
     }
 
-    // If an image + mode match already exists in history, toggle that item
-    // instead of creating a duplicate entry.
     if (state.hasActiveImage) {
       final existingMatch = _findMatchingScanForMode(state.selectedMode);
       if (existingMatch != null) {
@@ -497,14 +815,21 @@ class LensCubit extends Cubit<LensState> {
       );
     }
 
-    final newItem = _buildHistoryItem(
+    final currentInsight = buildCurrentInsight();
+    final newItem = ScanHistoryItem(
       id: scanId,
-      createdAt: now,
-      bytes: savedPath == null ? state.capturedImageBytes : null,
-      imagePath: savedPath,
-      fileName:
-          state.capturedImageName ?? _defaultTitleForMode(state.selectedMode),
       mode: state.selectedMode,
+      title:
+          state.capturedImageName ?? _defaultTitleForMode(state.selectedMode),
+      highlight: currentInsight.highlight,
+      answer: currentInsight.formattedCopyText,
+      createdAt: now,
+      imageBytes: savedPath == null ? state.capturedImageBytes : null,
+      imagePath: savedPath,
+      customPrompt: state.selectedMode == AnalysisMode.askAnything &&
+              state.customPrompt.trim().isNotEmpty
+          ? state.customPrompt.trim()
+          : null,
       isBookmarked: true,
     );
     _historyClearedByUser = false;
@@ -541,14 +866,14 @@ class LensCubit extends Cubit<LensState> {
     final stillReferencedByHistory = removedPath != null &&
         removedPath.isNotEmpty &&
         updated.any((item) => item.imagePath == removedPath);
-    final activeUsesSamePath =
-        removedPath != null && removedPath.isNotEmpty && state.capturedImagePath == removedPath;
+    final activeUsesSamePath = removedPath != null &&
+        removedPath.isNotEmpty &&
+        state.capturedImagePath == removedPath;
 
     if (removedPath != null &&
         removedPath.isNotEmpty &&
         !stillReferencedByHistory &&
         (!activeUsesSamePath || clearActive)) {
-      // Load bytes before deleting file so Undo and any active preview stay intact.
       if (removed.imageBytes == null) {
         final bytes = await _imageFileStorage.readImage(removedPath);
         if (bytes != null) {
@@ -614,11 +939,11 @@ class LensCubit extends Cubit<LensState> {
   }
 
   Future<void> clearHistory() async {
+    await _cancelActiveAnalysis();
+    if (isClosed) return;
     _historyClearedByUser = true;
     _sessionScanId = null;
 
-    // Clear active image path reference because image files are wiped from disk;
-    // keep in-memory bytes if an active preview is displayed without dangling path.
     final hasActive = state.hasActiveImage;
     emit(
       state.copyWith(
@@ -638,7 +963,6 @@ class LensCubit extends Cubit<LensState> {
     try {
       return await _historyStorage.saveHistory(items);
     } catch (_) {
-      // Keep in-memory state even if local persistence fails.
       return items;
     }
   }
@@ -652,22 +976,12 @@ class LensCubit extends Cubit<LensState> {
     required AnalysisMode mode,
     bool isBookmarked = false,
   }) {
-    final insight = _aiService.buildInsight(
-      mode: mode,
-      imageBytes: bytes ?? state.capturedImageBytes,
-      imagePath: imagePath,
-      imageName: fileName,
-      language: state.aiLanguage,
-      outputLength: state.outputLength,
-      customPrompt: state.customPrompt,
-    );
-
     return ScanHistoryItem(
       id: id,
       mode: mode,
       title: fileName.isNotEmpty ? fileName : 'Captured Scan',
-      highlight: insight.highlight,
-      answer: insight.formattedCopyText,
+      highlight: 'Analyzing in ${mode.label} mode...',
+      answer: '',
       createdAt: createdAt,
       imageBytes: bytes,
       imagePath: imagePath,

@@ -149,6 +149,12 @@ class LensHomeScreen extends StatelessWidget {
                                 prev.scanHistory != curr.scanHistory ||
                                 prev.isLoadingImage != curr.isLoadingImage ||
                                 prev.isAnalyzing != curr.isAnalyzing ||
+                                prev.streamedResponse !=
+                                    curr.streamedResponse ||
+                                prev.streamedHighlight !=
+                                    curr.streamedHighlight ||
+                                prev.isMissingApiKeyError !=
+                                    curr.isMissingApiKeyError ||
                                 prev.errorMessage != curr.errorMessage ||
                                 prev.customPrompt != curr.customPrompt ||
                                 prev.aiLanguage != curr.aiLanguage ||
@@ -168,9 +174,14 @@ class LensHomeScreen extends StatelessWidget {
                                 isLoadingImage: state.isLoadingImage,
                                 isAnalyzing: state.isAnalyzing,
                                 errorMessage: state.errorMessage,
+                                isMissingApiKeyError:
+                                    state.isMissingApiKeyError,
                                 customPrompt: state.customPrompt,
                                 onCustomPromptChanged: cubit.updateCustomPrompt,
+                                onSubmitCustomPrompt: cubit.submitCustomPrompt,
                                 onDismissError: cubit.clearError,
+                                onRetry: cubit.retryAnalysis,
+                                onOpenSettings: () => cubit.selectTab(3),
                                 onModeSelected: cubit.selectMode,
                                 onClearCapturedImage: cubit.clearCapturedImage,
                                 onBookmarkTap: () async {

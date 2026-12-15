@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -12,6 +15,7 @@ import 'package:lensiq/main.dart';
 import 'package:lensiq/models/scan_history_item.dart';
 import 'package:lensiq/screens/lens_home_screen.dart';
 import 'package:lensiq/screens/splash_screen.dart';
+import 'package:lensiq/services/gemini_ai_service.dart';
 import 'package:lensiq/services/image_file_storage_web.dart';
 import 'package:lensiq/services/scan_history_storage.dart';
 import 'package:lensiq/services/settings_storage.dart';
@@ -44,7 +48,10 @@ class _MemorySecureStore extends SecureKeyValueStore {
   Future<void> write(String key, String value) async => _data[key] = value;
 }
 
-LensCubit _createTestCubit({PickImageCallback? pickImage}) {
+LensCubit _createTestCubit({
+  PickImageCallback? pickImage,
+  GeminiAiService? geminiService,
+}) {
   return LensCubit(
     pickImage: pickImage,
     historyStorage: ScanHistoryStorage(
@@ -55,6 +62,24 @@ LensCubit _createTestCubit({PickImageCallback? pickImage}) {
       isWebOverride: false,
       envApiKeyOverride: '',
     ),
+    geminiService: geminiService ??
+        GeminiAiService(
+          envApiKeyOverride: 'test-gemini-key',
+          clientFactory: () => MockClient.streaming((_, _) async {
+            final sse = 'data: ${jsonEncode({
+              'candidates': [
+                {
+                  'content': {
+                    'parts': [
+                      {'text': 'HIGHLIGHT: Receipt analyzed\n\n- Total: **\$12.00**'},
+                    ],
+                  },
+                },
+              ],
+            })}\n\ndata: [DONE]\n\n';
+            return http.StreamedResponse(Stream.value(utf8.encode(sse)), 200);
+          }),
+        ),
     autoLoad: false,
   );
 }
@@ -154,8 +179,37 @@ void main() {
 
     expect(find.text('Captured'), findsOneWidget);
     expect(find.text('receipt_scan.png'), findsOneWidget);
-    expect(find.text('Mock Preview'), findsOneWidget);
+    expect(find.text('Gemini AI'), findsOneWidget);
+    expect(find.text('Receipt analyzed'), findsOneWidget);
     expect(cubit.state.scanHistory.length, 1);
+  });
+
+  testWidgets('Missing API key shows error with Open Settings and Retry actions', (
+    WidgetTester tester,
+  ) async {
+    final cubit = _createTestCubit(
+      pickImage: (_) async => XFile.fromData(
+        _valid1x1Png,
+        name: 'no_key.png',
+      ),
+      geminiService: GeminiAiService(envApiKeyOverride: ''),
+    );
+    addTearDown(cubit.close);
+
+    await tester.pumpWidget(
+      LensIQApp(cubit: cubit, home: const LensHomeScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Upload'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Open Settings'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
+
+    await tester.tap(find.text('Open Settings'));
+    await tester.pumpAndSettle();
+    expect(cubit.state.selectedTabIndex, 3);
   });
 
   testWidgets('Copy Solution copies formatted text to clipboard', (

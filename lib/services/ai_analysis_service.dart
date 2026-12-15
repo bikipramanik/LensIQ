@@ -57,6 +57,8 @@ class AiInsightContent {
     this.sourceTitle,
     this.isMockPreview = true,
     this.isSampleDemo = false,
+    this.isStreaming = false,
+    this.markdownBody,
     this.expandedDetail,
   });
 
@@ -67,10 +69,19 @@ class AiInsightContent {
   final String? sourceTitle;
   final bool isMockPreview;
   final bool isSampleDemo;
+  final bool isStreaming;
+  final String? markdownBody;
   final String? expandedDetail;
 
   /// Plain-text representation for clipboard copy and history persistence.
   String get formattedCopyText {
+    if (markdownBody != null && markdownBody!.trim().isNotEmpty) {
+      if (highlight.trim().isNotEmpty &&
+          !markdownBody!.trim().startsWith(highlight.trim())) {
+        return '$highlight\n\n${markdownBody!.trim()}';
+      }
+      return markdownBody!.trim();
+    }
     final buffer = StringBuffer(highlight);
     for (final bullet in bullets) {
       buffer.write('\n\n• ${bullet.title}: ${bullet.detail}');
@@ -110,6 +121,92 @@ class AiInsightContent {
       if (timestamp != null) 'timestamp': timestamp.toIso8601String(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
+  }
+
+  /// Builds a live or completed Gemini insight card from raw Markdown output.
+  static AiInsightContent fromGeminiResult({
+    required AnalysisMode mode,
+    required String? highlight,
+    required String markdownBody,
+    String? sourceTitle,
+    bool isStreaming = false,
+  }) {
+    return AiInsightContent(
+      mode: mode,
+      sourceTitle: sourceTitle,
+      highlight: (highlight != null && highlight.trim().isNotEmpty)
+          ? highlight.trim()
+          : (isStreaming ? 'Analyzing with Gemini...' : '${mode.label} Result'),
+      bullets: const [],
+      markdownBody: markdownBody,
+      actions: _defaultActionsForMode(mode),
+      isMockPreview: false,
+      isSampleDemo: false,
+      isStreaming: isStreaming,
+    );
+  }
+
+  static List<InsightAction> _defaultActionsForMode(AnalysisMode mode) {
+    return switch (mode) {
+      AnalysisMode.solveAndExplain => const [
+        InsightAction(
+          icon: Icons.copy_rounded,
+          label: 'Copy Solution',
+          kind: InsightActionKind.copyText,
+        ),
+        InsightAction(
+          icon: Icons.volume_up_outlined,
+          label: 'Listen',
+          kind: InsightActionKind.listen,
+        ),
+      ],
+      AnalysisMode.summarize => const [
+        InsightAction(
+          icon: Icons.copy_rounded,
+          label: 'Copy Summary',
+          kind: InsightActionKind.copyText,
+        ),
+        InsightAction(
+          icon: Icons.volume_up_outlined,
+          label: 'Listen',
+          kind: InsightActionKind.listen,
+        ),
+      ],
+      AnalysisMode.extractData => const [
+        InsightAction(
+          icon: Icons.table_chart_outlined,
+          label: 'Export Table',
+          kind: InsightActionKind.exportTable,
+        ),
+        InsightAction(
+          icon: Icons.copy_rounded,
+          label: 'Copy JSON',
+          kind: InsightActionKind.copyJson,
+        ),
+        InsightAction(
+          icon: Icons.volume_up_outlined,
+          label: 'Listen',
+          kind: InsightActionKind.listen,
+        ),
+      ],
+      AnalysisMode.askAnything => const [
+        InsightAction(
+          icon: Icons.edit_outlined,
+          label: 'Type Prompt',
+          kind: InsightActionKind.customPrompt,
+        ),
+        InsightAction(
+          icon: Icons.mic_none_rounded,
+          label: 'Voice Ask',
+          kind: InsightActionKind.voiceAsk,
+        ),
+        InsightAction(
+          icon: Icons.copy_rounded,
+          label: 'Copy Text',
+          kind: InsightActionKind.copyText,
+        ),
+      ],
+    };
   }
 
   static String _escapePipe(String text) => text.replaceAll('|', '\\|');
