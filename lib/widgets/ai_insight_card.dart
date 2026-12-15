@@ -457,8 +457,13 @@ class _AiInsightCardState extends State<AiInsightCard> {
               MarkdownBody(
                 data: content.markdownBody!,
                 selectable: true,
+                softLineBreak: true,
                 styleSheet: _cosmicMarkdownStyle(),
               ),
+              if (widget.isAnalyzing) ...[
+                const SizedBox(height: 10),
+                const _StreamingTypingIndicator(),
+              ],
             ] else if (content.bullets.isNotEmpty) ...[
               const SizedBox(height: 14),
               ...content.bullets.map(
@@ -515,6 +520,7 @@ class _AiInsightCardState extends State<AiInsightCard> {
 
   MarkdownStyleSheet _cosmicMarkdownStyle() {
     return MarkdownStyleSheet(
+      blockSpacing: 10,
       p: const TextStyle(
         fontSize: 13.5,
         height: 1.5,
@@ -539,6 +545,10 @@ class _AiInsightCardState extends State<AiInsightCard> {
         fontWeight: FontWeight.w700,
         color: LensIQColors.textPrimary,
       ),
+      em: const TextStyle(
+        fontStyle: FontStyle.italic,
+        color: LensIQColors.textPrimary,
+      ),
       listBullet: const TextStyle(
         fontSize: 13.5,
         color: LensIQColors.neonCyan,
@@ -549,6 +559,7 @@ class _AiInsightCardState extends State<AiInsightCard> {
         color: LensIQColors.neonCyan,
         backgroundColor: LensIQColors.bgDeep.withValues(alpha: 0.7),
       ),
+      codeblockPadding: const EdgeInsets.all(12),
       codeblockDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
         color: LensIQColors.bgDeep.withValues(alpha: 0.78),
@@ -563,6 +574,19 @@ class _AiInsightCardState extends State<AiInsightCard> {
           left: BorderSide(color: LensIQColors.neonCyan, width: 3),
         ),
       ),
+      horizontalRuleDecoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: LensIQColors.neonViolet.withValues(alpha: 0.3),
+            width: 1,
+          ),
+        ),
+      ),
+      tableColumnWidth: const FlexColumnWidth(),
+      tableCellsPadding: const EdgeInsets.symmetric(
+        horizontal: 8,
+        vertical: 6,
+      ),
       tableBorder: TableBorder.all(
         color: LensIQColors.neonViolet.withValues(alpha: 0.35),
       ),
@@ -575,6 +599,36 @@ class _AiInsightCardState extends State<AiInsightCard> {
         fontSize: 12.5,
         color: LensIQColors.textSecondary,
       ),
+    );
+  }
+}
+
+class _StreamingTypingIndicator extends StatelessWidget {
+  const _StreamingTypingIndicator();
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(
+          width: 12,
+          height: 12,
+          child: CircularProgressIndicator(
+            strokeWidth: 1.8,
+            color: LensIQColors.neonCyan,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          'Streaming response...',
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            color: LensIQColors.neonCyan.withValues(alpha: 0.9),
+          ),
+        ),
+      ],
     );
   }
 }
