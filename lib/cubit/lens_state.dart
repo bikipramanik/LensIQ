@@ -211,7 +211,7 @@ class LensState {
           errorMessage == other.errorMessage;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
         selectedMode,
         selectedTabIndex,
         activeInsightAction,
@@ -238,5 +238,5 @@ class LensState {
         streamedHighlight,
         isMissingApiKeyError,
         errorMessage,
-      );
+      ]);
 }

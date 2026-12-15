@@ -75,12 +75,10 @@ class LensSettingsData {
 /// memory on Web so secrets are never written to browser `localStorage`.
 class SettingsStorage {
   SettingsStorage({
-    SecureKeyValueStore? secureStore,
-    bool? isWebOverride,
-    String? envApiKeyOverride,
-  })  : _secureStore = secureStore,
-        _isWebOverride = isWebOverride,
-        _envApiKeyOverride = envApiKeyOverride;
+    this._secureStore,
+    this._isWebOverride,
+    this._envApiKeyOverride,
+  });
 
   final SecureKeyValueStore? _secureStore;
   final bool? _isWebOverride;

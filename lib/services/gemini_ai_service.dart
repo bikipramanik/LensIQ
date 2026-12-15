@@ -68,10 +68,9 @@ class GeminiAiService {
     GeminiPromptBuilder? promptBuilder,
     http.Client Function()? clientFactory,
     this.requestTimeout = const Duration(seconds: 45),
-    String? envApiKeyOverride,
+    this._envApiKeyOverride,
   })  : _promptBuilder = promptBuilder ?? const GeminiPromptBuilder(),
-        _clientFactory = clientFactory ?? http.Client.new,
-        _envApiKeyOverride = envApiKeyOverride;
+        _clientFactory = clientFactory ?? http.Client.new;
 
   static const String defaultModel = 'gemini-2.5-flash';
   static const String _baseUrl =

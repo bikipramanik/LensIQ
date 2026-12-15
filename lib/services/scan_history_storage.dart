@@ -16,8 +16,8 @@ typedef RetentionResult = ({
 /// [SharedPreferences], paired with [ImageFileStorage] for image files.
 class ScanHistoryStorage {
   ScanHistoryStorage({
-    ImageFileStorage? imageFileStorage,
-  }) : _imageFileStorage = imageFileStorage;
+    this._imageFileStorage,
+  });
 
   final ImageFileStorage? _imageFileStorage;
 
