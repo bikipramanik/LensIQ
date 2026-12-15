@@ -10,6 +10,9 @@ import '../widgets/bottom_action_bar.dart';
 import '../widgets/captured_preview_card.dart';
 import '../widgets/cosmic_background.dart';
 import '../widgets/mode_selector.dart';
+import '../widgets/recent_scans_view.dart';
+import '../widgets/saved_insights_view.dart';
+import '../widgets/settings_view.dart';
 
 /// Main LensIQ UI screen matching the cosmic neon glassmorphism design.
 class LensHomeScreen extends StatelessWidget {
@@ -58,39 +61,101 @@ class LensHomeScreen extends StatelessWidget {
                 Expanded(
                   child: SafeArea(
                     bottom: false,
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.only(bottom: 20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const SizedBox(height: 8),
-                          ModeSelector(
-                            selectedMode: state.selectedMode,
-                            onModeSelected: cubit.selectMode,
+                    child: switch (state.selectedTabIndex) {
+                      1 => RecentScansView(
+                          items: state.scanHistory,
+                          onOpenItem: cubit.openHistoryItem,
+                          onToggleBookmark: cubit.toggleBookmark,
+                          onDeleteItem: cubit.deleteHistoryItem,
+                          onClearAll: cubit.clearHistory,
+                          onGoToLens: () => cubit.selectTab(0),
+                        ),
+                      2 => SavedInsightsView(
+                          items: state.bookmarkedInsights,
+                          onOpenItem: cubit.openHistoryItem,
+                          onRemoveBookmark: cubit.toggleBookmark,
+                          onGoToLens: () => cubit.selectTab(0),
+                        ),
+                      3 => SettingsView(
+                          apiKey: state.apiKey,
+                          aiLanguage: state.aiLanguage,
+                          outputLength: state.outputLength,
+                          historyCount: state.scanHistory.length,
+                          onSaveApiKey: (key) async {
+                            await cubit.updateApiKey(key);
+                            if (context.mounted) {
+                              _showUiNotice(
+                                context,
+                                key.trim().isEmpty
+                                    ? 'API key cleared'
+                                    : 'API key saved',
+                              );
+                            }
+                          },
+                          onLanguageChanged: cubit.selectAiLanguage,
+                          onOutputLengthChanged: cubit.selectOutputLength,
+                          onClearHistory: () async {
+                            await cubit.clearHistory();
+                            if (context.mounted) {
+                              _showUiNotice(context, 'Scan history cleared');
+                            }
+                          },
+                        ),
+                      _ => SingleChildScrollView(
+                          padding: const EdgeInsets.only(bottom: 20),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const SizedBox(height: 8),
+                              ModeSelector(
+                                selectedMode: state.selectedMode,
+                                onModeSelected: cubit.selectMode,
+                              ),
+                              const SizedBox(height: 18),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
+                                child: CapturedPreviewCard(
+                                  imageBytes: state.capturedImageBytes,
+                                  onClear: cubit.clearCapturedImage,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 20,
+                                ),
+                                child: AiInsightCard(
+                                  mode: state.selectedMode,
+                                  activeAction: state.activeInsightAction,
+                                  isBookmarked:
+                                      state.isCurrentInsightBookmarked,
+                                  onBookmarkTap: () async {
+                                    final saved = await cubit
+                                        .toggleCurrentInsightBookmark();
+                                    if (context.mounted) {
+                                      _showUiNotice(
+                                        context,
+                                        saved
+                                            ? 'Saved to Bookmarks'
+                                            : 'Removed from Bookmarks',
+                                      );
+                                    }
+                                  },
+                                  onActionTap: (action) {
+                                    cubit.triggerInsightAction(action);
+                                    _showUiNotice(
+                                      context,
+                                      '$action selected',
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 18),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            child: CapturedPreviewCard(
-                              imageBytes: state.capturedImageBytes,
-                              onClear: cubit.clearCapturedImage,
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            child: AiInsightCard(
-                              mode: state.selectedMode,
-                              activeAction: state.activeInsightAction,
-                              onActionTap: (action) {
-                                cubit.triggerInsightAction(action);
-                                _showUiNotice(context, '$action selected');
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                        ),
+                    },
                   ),
                 ),
                 BottomActionSection(

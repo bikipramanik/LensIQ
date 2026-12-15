@@ -1,6 +1,7 @@
-import 'dart:typed_data';
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../models/scan_history_item.dart';
 
 /// Supported smart analysis modes shown in the horizontal mode selector.
 enum AnalysisMode {
@@ -30,6 +31,27 @@ enum AnalysisMode {
   final IconData icon;
 }
 
+/// Supported AI response languages in Settings.
+enum AiLanguage {
+  english(label: 'English'),
+  bengali(label: 'Bengali'),
+  hindi(label: 'Hindi');
+
+  const AiLanguage({required this.label});
+
+  final String label;
+}
+
+/// Preferred AI response verbosity in Settings.
+enum OutputLength {
+  short(label: 'Short'),
+  detailed(label: 'Detailed');
+
+  const OutputLength({required this.label});
+
+  final String label;
+}
+
 /// Immutable UI state for [LensCubit].
 @immutable
 class LensState {
@@ -39,6 +61,11 @@ class LensState {
     this.activeInsightAction,
     this.capturedImageBytes,
     this.capturedImageName,
+    this.activeScanId,
+    this.scanHistory = const [],
+    this.apiKey = '',
+    this.aiLanguage = AiLanguage.english,
+    this.outputLength = OutputLength.detailed,
   });
 
   final AnalysisMode selectedMode;
@@ -46,6 +73,22 @@ class LensState {
   final String? activeInsightAction;
   final Uint8List? capturedImageBytes;
   final String? capturedImageName;
+  final String? activeScanId;
+  final List<ScanHistoryItem> scanHistory;
+  final String apiKey;
+  final AiLanguage aiLanguage;
+  final OutputLength outputLength;
+
+  bool get isCurrentInsightBookmarked {
+    if (activeScanId == null) return false;
+    for (final item in scanHistory) {
+      if (item.id == activeScanId) return item.isBookmarked;
+    }
+    return false;
+  }
+
+  List<ScanHistoryItem> get bookmarkedInsights =>
+      scanHistory.where((item) => item.isBookmarked).toList(growable: false);
 
   LensState copyWith({
     AnalysisMode? selectedMode,
@@ -55,6 +98,12 @@ class LensState {
     Uint8List? capturedImageBytes,
     String? capturedImageName,
     bool clearCapturedImage = false,
+    String? activeScanId,
+    bool clearActiveScanId = false,
+    List<ScanHistoryItem>? scanHistory,
+    String? apiKey,
+    AiLanguage? aiLanguage,
+    OutputLength? outputLength,
   }) {
     return LensState(
       selectedMode: selectedMode ?? this.selectedMode,
@@ -68,6 +117,12 @@ class LensState {
       capturedImageName: clearCapturedImage
           ? null
           : (capturedImageName ?? this.capturedImageName),
+      activeScanId:
+          clearActiveScanId ? null : (activeScanId ?? this.activeScanId),
+      scanHistory: scanHistory ?? this.scanHistory,
+      apiKey: apiKey ?? this.apiKey,
+      aiLanguage: aiLanguage ?? this.aiLanguage,
+      outputLength: outputLength ?? this.outputLength,
     );
   }
 
@@ -80,7 +135,12 @@ class LensState {
           selectedTabIndex == other.selectedTabIndex &&
           activeInsightAction == other.activeInsightAction &&
           capturedImageBytes == other.capturedImageBytes &&
-          capturedImageName == other.capturedImageName;
+          capturedImageName == other.capturedImageName &&
+          activeScanId == other.activeScanId &&
+          listEquals(scanHistory, other.scanHistory) &&
+          apiKey == other.apiKey &&
+          aiLanguage == other.aiLanguage &&
+          outputLength == other.outputLength;
 
   @override
   int get hashCode => Object.hash(
@@ -89,5 +149,10 @@ class LensState {
         activeInsightAction,
         capturedImageBytes,
         capturedImageName,
+        activeScanId,
+        Object.hashAll(scanHistory),
+        apiKey,
+        aiLanguage,
+        outputLength,
       );
 }

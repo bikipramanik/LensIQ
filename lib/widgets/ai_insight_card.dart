@@ -11,11 +11,15 @@ class AiInsightCard extends StatelessWidget {
     required this.mode,
     required this.activeAction,
     required this.onActionTap,
+    this.isBookmarked = false,
+    this.onBookmarkTap,
   });
 
   final AnalysisMode mode;
   final String? activeAction;
   final ValueChanged<String> onActionTap;
+  final bool isBookmarked;
+  final VoidCallback? onBookmarkTap;
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +67,36 @@ class AiInsightCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onBookmarkTap != null) ...[
+                const SizedBox(width: 8),
+                GestureDetector(
+                  onTap: onBookmarkTap,
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: isBookmarked
+                          ? LensIQColors.neonCyan.withValues(alpha: 0.18)
+                          : LensIQColors.surfaceGlassLight,
+                      border: Border.all(
+                        color: isBookmarked
+                            ? LensIQColors.neonCyan.withValues(alpha: 0.65)
+                            : LensIQColors.neonViolet.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Icon(
+                      isBookmarked
+                          ? Icons.bookmark_rounded
+                          : Icons.bookmark_border_rounded,
+                      size: 16,
+                      color: isBookmarked
+                          ? LensIQColors.neonCyan
+                          : LensIQColors.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 14),
