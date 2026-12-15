@@ -1,14 +1,18 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../cubit/lens_state.dart';
 import '../theme/lensiq_theme.dart';
 import '../widgets/glass_container.dart';
+import '../widgets/scan_common_widgets.dart';
 
-/// Settings tab view with API key input, AI language, output length, and Clear History.
+/// Settings tab view with protected API key input, AI language, output length,
+/// and Clear History.
 class SettingsTab extends StatefulWidget {
   const SettingsTab({
     super.key,
     required this.apiKey,
+    this.isEnvApiKeyConfigured = false,
     required this.aiLanguage,
     required this.outputLength,
     required this.historyCount,
@@ -19,6 +23,7 @@ class SettingsTab extends StatefulWidget {
   });
 
   final String apiKey;
+  final bool isEnvApiKeyConfigured;
   final AiLanguage aiLanguage;
   final OutputLength outputLength;
   final int historyCount;
@@ -34,6 +39,7 @@ class SettingsTab extends StatefulWidget {
 class _SettingsTabState extends State<SettingsTab> {
   late final TextEditingController _apiKeyController;
   bool _obscureApiKey = true;
+  bool _hasUnsavedChanges = false;
 
   @override
   void initState() {
@@ -47,6 +53,7 @@ class _SettingsTabState extends State<SettingsTab> {
     if (oldWidget.apiKey != widget.apiKey &&
         _apiKeyController.text != widget.apiKey) {
       _apiKeyController.text = widget.apiKey;
+      _hasUnsavedChanges = false;
     }
   }
 
@@ -57,52 +64,16 @@ class _SettingsTabState extends State<SettingsTab> {
   }
 
   Future<void> _confirmClearHistory() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: LensIQColors.bgIndigo,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(
-            color: LensIQColors.neonViolet.withValues(alpha: 0.45),
-          ),
-        ),
-        title: const Text(
-          'Clear Scan History?',
-          style: TextStyle(
-            color: LensIQColors.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        content: const Text(
-          'This will remove all saved scans and bookmarked insights from offline storage.',
-          style: TextStyle(color: LensIQColors.textSecondary, fontSize: 13.5),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text(
-              'Cancel',
-              style: TextStyle(color: LensIQColors.textMuted),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text(
-              'Clear',
-              style: TextStyle(
-                color: LensIQColors.neonCyan,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed == true) {
+    final confirmed = await showClearHistoryConfirmationDialog(context);
+    if (confirmed && mounted) {
       widget.onClearHistory();
     }
+  }
+
+  void _saveApiKey() {
+    FocusScope.of(context).unfocus();
+    setState(() => _hasUnsavedChanges = false);
+    widget.onSaveApiKey(_apiKeyController.text);
   }
 
   @override
@@ -129,12 +100,17 @@ class _SettingsTabState extends State<SettingsTab> {
           _ApiKeyCard(
             controller: _apiKeyController,
             obscureText: _obscureApiKey,
+            hasUnsavedChanges: _hasUnsavedChanges,
+            isEnvKeyConfigured: widget.isEnvApiKeyConfigured,
+            onChanged: (value) {
+              final dirty = value.trim() != widget.apiKey;
+              if (dirty != _hasUnsavedChanges) {
+                setState(() => _hasUnsavedChanges = dirty);
+              }
+            },
             onToggleObscure: () =>
                 setState(() => _obscureApiKey = !_obscureApiKey),
-            onSave: () {
-              FocusScope.of(context).unfocus();
-              widget.onSaveApiKey(_apiKeyController.text);
-            },
+            onSave: _saveApiKey,
           ),
           const SizedBox(height: 14),
           _LanguageCard(
@@ -161,17 +137,27 @@ class _ApiKeyCard extends StatelessWidget {
   const _ApiKeyCard({
     required this.controller,
     required this.obscureText,
+    required this.hasUnsavedChanges,
+    required this.isEnvKeyConfigured,
+    required this.onChanged,
     required this.onToggleObscure,
     required this.onSave,
   });
 
   final TextEditingController controller;
   final bool obscureText;
+  final bool hasUnsavedChanges;
+  final bool isEnvKeyConfigured;
+  final ValueChanged<String> onChanged;
   final VoidCallback onToggleObscure;
   final VoidCallback onSave;
 
   @override
   Widget build(BuildContext context) {
+    final storageNotice = kIsWeb
+        ? 'Web testing keys stay in memory for this session only (never written to browser storage).'
+        : 'Saved encrypted in device secure storage (used once Gemini AI is connected).';
+
     return GlassContainer(
       borderRadius: 22,
       padding: const EdgeInsets.all(16),
@@ -206,15 +192,26 @@ class _ApiKeyCard extends StatelessWidget {
                     color: LensIQColors.neonCyan.withValues(alpha: 0.4),
                   ),
                 ),
-                child: const Text(
-                  'Testing',
-                  style: TextStyle(
+                child: Text(
+                  isEnvKeyConfigured ? 'Env Key Set' : 'Testing',
+                  style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
                     color: LensIQColors.neonCyan,
                   ),
                 ),
               ),
+              if (hasUnsavedChanges) ...[
+                const Spacer(),
+                const Text(
+                  'Unsaved',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: LensIQColors.neonViolet,
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: 12),
@@ -224,12 +221,17 @@ class _ApiKeyCard extends StatelessWidget {
                 child: TextField(
                   controller: controller,
                   obscureText: obscureText,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  keyboardType: TextInputType.visiblePassword,
+                  textInputAction: TextInputAction.done,
+                  onChanged: onChanged,
                   style: const TextStyle(
                     color: LensIQColors.textPrimary,
                     fontSize: 13.5,
                   ),
                   decoration: InputDecoration(
-                    hintText: 'Enter API key...',
+                    hintText: 'Enter Gemini API key...',
                     hintStyle: const TextStyle(
                       color: LensIQColors.textMuted,
                       fontSize: 13.5,
@@ -260,6 +262,7 @@ class _ApiKeyCard extends StatelessWidget {
                       ),
                     ),
                     suffixIcon: IconButton(
+                      tooltip: obscureText ? 'Show API key' : 'Hide API key',
                       onPressed: onToggleObscure,
                       icon: Icon(
                         obscureText
@@ -274,27 +277,22 @@ class _ApiKeyCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 10),
-              GestureDetector(
+              CosmicGradientButton(
+                label: 'Save',
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 onTap: onSave,
-                child: Container(
-                  height: 46,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    gradient: LensIQColors.primaryGlowGradient,
-                  ),
-                  alignment: Alignment.center,
-                  child: const Text(
-                    'Save',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
               ),
             ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            storageNotice,
+            style: const TextStyle(
+              fontSize: 11.5,
+              height: 1.35,
+              color: LensIQColors.textMuted,
+            ),
           ),
         ],
       ),
@@ -443,55 +441,68 @@ class _OptionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
-        decoration: BoxDecoration(
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: subtitle != null ? '$label ($subtitle)' : label,
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(14),
-          gradient: isSelected ? LensIQColors.primaryGlowGradient : null,
-          color: isSelected ? null : LensIQColors.surfaceGlassLight,
-          border: Border.all(
-            color: isSelected
-                ? Colors.transparent
-                : LensIQColors.neonViolet.withValues(alpha: 0.35),
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: LensIQColors.neonViolet.withValues(alpha: 0.32),
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
-                  ),
-                ]
-              : null,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
-                color: isSelected ? Colors.white : LensIQColors.textSecondary,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: isSelected ? LensIQColors.primaryGlowGradient : null,
+              color: isSelected ? null : LensIQColors.surfaceGlassLight,
+              border: Border.all(
+                color: isSelected
+                    ? Colors.transparent
+                    : LensIQColors.neonViolet.withValues(alpha: 0.35),
               ),
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: LensIQColors.neonViolet.withValues(alpha: 0.32),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : null,
             ),
-            if (subtitle != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                subtitle!,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  color: isSelected
-                      ? Colors.white.withValues(alpha: 0.85)
-                      : LensIQColors.textMuted,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                    color:
+                        isSelected ? Colors.white : LensIQColors.textSecondary,
+                  ),
                 ),
-              ),
-            ],
-          ],
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: isSelected
+                          ? Colors.white.withValues(alpha: 0.85)
+                          : LensIQColors.textMuted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -542,29 +553,44 @@ class _ClearHistoryCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          GestureDetector(
-            onTap: onClearTap,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
+          Semantics(
+            button: true,
+            enabled: hasHistory,
+            label: 'Clear scan history',
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                onTap: onClearTap,
                 borderRadius: BorderRadius.circular(14),
-                color: hasHistory
-                    ? LensIQColors.electricMagenta.withValues(alpha: 0.22)
-                    : LensIQColors.surfaceGlassLight,
-                border: Border.all(
-                  color: hasHistory
-                      ? LensIQColors.electricMagenta.withValues(alpha: 0.6)
-                      : LensIQColors.textMuted.withValues(alpha: 0.25),
-                ),
-              ),
-              child: Text(
-                'Clear History',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: hasHistory
-                      ? LensIQColors.textPrimary
-                      : LensIQColors.textMuted,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    color: hasHistory
+                        ? LensIQColors.electricMagenta.withValues(alpha: 0.22)
+                        : LensIQColors.surfaceGlassLight,
+                    border: Border.all(
+                      color: hasHistory
+                          ? LensIQColors.electricMagenta.withValues(alpha: 0.6)
+                          : LensIQColors.textMuted.withValues(alpha: 0.25),
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    'Clear History',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: hasHistory
+                          ? LensIQColors.textPrimary
+                          : LensIQColors.textMuted,
+                    ),
+                  ),
                 ),
               ),
             ),

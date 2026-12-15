@@ -3,12 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import '../models/scan_history_item.dart';
 import '../theme/lensiq_theme.dart';
 import '../widgets/glass_container.dart';
+import '../widgets/scan_common_widgets.dart';
 
-/// Scrollable Recent Scans tab for History, styled with cosmic glassmorphism.
-class RecentScansTab extends StatelessWidget {
+/// Scrollable Recent Scans tab for History with search, undoable delete, and
+/// confirmation before clearing all items.
+class RecentScansTab extends StatefulWidget {
   const RecentScansTab({
     super.key,
     required this.items,
+    this.isLoading = false,
     required this.onOpenItem,
     required this.onToggleBookmark,
     required this.onDeleteItem,
@@ -17,6 +20,7 @@ class RecentScansTab extends StatelessWidget {
   });
 
   final List<ScanHistoryItem> items;
+  final bool isLoading;
   final ValueChanged<ScanHistoryItem> onOpenItem;
   final ValueChanged<String> onToggleBookmark;
   final ValueChanged<String> onDeleteItem;
@@ -24,34 +28,114 @@ class RecentScansTab extends StatelessWidget {
   final VoidCallback onGoToLens;
 
   @override
+  State<RecentScansTab> createState() => _RecentScansTabState();
+}
+
+class _RecentScansTabState extends State<RecentScansTab> {
+  late final TextEditingController _searchController;
+  String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmAndClearAll() async {
+    final confirmed = await showClearHistoryConfirmationDialog(context);
+    if (confirmed && mounted) {
+      widget.onClearAll();
+    }
+  }
+
+  List<ScanHistoryItem> _filterItems(List<ScanHistoryItem> items) {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return items;
+    return items.where((item) {
+      return item.title.toLowerCase().contains(q) ||
+          item.mode.label.toLowerCase().contains(q) ||
+          (item.highlight?.toLowerCase().contains(q) ?? false) ||
+          item.answer.toLowerCase().contains(q);
+    }).toList(growable: false);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final filteredItems = _filterItems(widget.items);
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _HistoryHeader(
-            count: items.length,
-            onClearAll: items.isNotEmpty ? onClearAll : null,
+            count: widget.items.length,
+            onClearAll: widget.items.isNotEmpty ? _confirmAndClearAll : null,
           ),
-          const SizedBox(height: 16),
+          if (widget.items.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _SearchField(
+              controller: _searchController,
+              query: _searchQuery,
+              onChanged: (value) => setState(() => _searchQuery = value),
+              onClear: () {
+                _searchController.clear();
+                setState(() => _searchQuery = '');
+              },
+            ),
+          ],
+          const SizedBox(height: 14),
           Expanded(
-            child: items.isEmpty
-                ? _EmptyHistoryState(onGoToLens: onGoToLens)
-                : ListView.separated(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    itemCount: items.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      return _ScanHistoryCard(
-                        item: item,
-                        onTap: () => _showScanDetails(context, item),
-                        onToggleBookmark: () => onToggleBookmark(item.id),
-                        onDelete: () => onDeleteItem(item.id),
-                      );
-                    },
-                  ),
+            child: widget.isLoading && widget.items.isEmpty
+                ? const Center(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: LensIQColors.neonCyan,
+                    ),
+                  )
+                : widget.items.isEmpty
+                    ? EmptyStateCard(
+                        icon: Icons.history_rounded,
+                        title: 'No Recent Scans Yet',
+                        description:
+                            'Snap or upload a photo to save your scans and previews offline.',
+                        actionLabel: 'Go to Lens',
+                        onAction: widget.onGoToLens,
+                      )
+                    : filteredItems.isEmpty
+                        ? EmptyStateCard(
+                            icon: Icons.search_off_rounded,
+                            title: 'No Matching Scans',
+                            description:
+                                'No recent scans matched "$_searchQuery".',
+                            actionLabel: 'Clear Search',
+                            onAction: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            itemCount: filteredItems.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (context, index) {
+                              final item = filteredItems[index];
+                              return _ScanHistoryCard(
+                                item: item,
+                                onTap: () => _showScanDetails(context, item),
+                                onToggleBookmark: () =>
+                                    widget.onToggleBookmark(item.id),
+                                onDelete: () => widget.onDeleteItem(item.id),
+                              );
+                            },
+                          ),
           ),
         ],
       ),
@@ -63,11 +147,12 @@ class RecentScansTab extends StatelessWidget {
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (sheetContext) => _ScanDetailSheet(
+      builder: (sheetContext) => ScanDetailSheet(
         item: item,
+        showTimestamp: true,
         onOpenInLens: () {
           Navigator.of(sheetContext).pop();
-          onOpenItem(item);
+          widget.onOpenItem(item);
         },
       ),
     );
@@ -121,28 +206,117 @@ class _HistoryHeader extends StatelessWidget {
         ),
         const Spacer(),
         if (onClearAll != null)
-          GestureDetector(
-            onTap: onClearAll,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
+          Semantics(
+            button: true,
+            label: 'Clear all recent scans',
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                onTap: onClearAll,
                 borderRadius: BorderRadius.circular(999),
-                color: LensIQColors.surfaceGlassLight,
-                border: Border.all(
-                  color: LensIQColors.neonViolet.withValues(alpha: 0.4),
-                ),
-              ),
-              child: const Text(
-                'Clear All',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: LensIQColors.textSecondary,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    color: LensIQColors.surfaceGlassLight,
+                    border: Border.all(
+                      color: LensIQColors.neonViolet.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'Clear All',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: LensIQColors.textSecondary,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
       ],
+    );
+  }
+}
+
+class _SearchField extends StatelessWidget {
+  const _SearchField({
+    required this.controller,
+    required this.query,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final String query;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      onChanged: onChanged,
+      textInputAction: TextInputAction.search,
+      style: const TextStyle(
+        color: LensIQColors.textPrimary,
+        fontSize: 13.5,
+      ),
+      decoration: InputDecoration(
+        hintText: 'Search scans, modes, or answers...',
+        hintStyle: const TextStyle(
+          color: LensIQColors.textMuted,
+          fontSize: 13,
+        ),
+        prefixIcon: const Icon(
+          Icons.search_rounded,
+          color: LensIQColors.neonCyan,
+          size: 19,
+        ),
+        suffixIcon: query.isNotEmpty
+            ? IconButton(
+                tooltip: 'Clear search',
+                onPressed: onClear,
+                icon: const Icon(
+                  Icons.close_rounded,
+                  color: LensIQColors.textMuted,
+                  size: 18,
+                ),
+              )
+            : null,
+        filled: true,
+        fillColor: LensIQColors.bgIndigo.withValues(alpha: 0.72),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(
+            color: LensIQColors.neonViolet.withValues(alpha: 0.35),
+          ),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: BorderSide(
+            color: LensIQColors.neonViolet.withValues(alpha: 0.35),
+          ),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(
+            color: LensIQColors.neonCyan,
+            width: 1.2,
+          ),
+        ),
+      ),
     );
   }
 }
@@ -162,398 +336,126 @@ class _ScanHistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: GlassContainer(
-        borderRadius: 20,
-        padding: const EdgeInsets.all(12),
-        borderColor: LensIQColors.neonViolet.withValues(alpha: 0.40),
-        glowColor: LensIQColors.neonViolet,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _ScanThumbnail(item: item),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+    return Semantics(
+      button: true,
+      label: 'Open ${item.title} details',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: GlassContainer(
+            borderRadius: 20,
+            padding: const EdgeInsets.fromLTRB(12, 10, 6, 12),
+            borderColor: LensIQColors.neonViolet.withValues(alpha: 0.40),
+            glowColor: LensIQColors.neonViolet,
+            enableBlur: false,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: ScanThumbnail(
+                    item: item,
+                    size: 68,
+                    borderRadius: 14,
+                    iconSize: 28,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _ModeBadge(label: item.mode.label),
-                      const SizedBox(width: 8),
-                      Text(
-                        _formatRelativeTime(item.createdAt),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: LensIQColors.textMuted,
-                        ),
+                      Row(
+                        children: [
+                          ModeBadge(label: item.mode.label),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              formatRelativeTime(item.createdAt),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: LensIQColors.textMuted,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: item.isBookmarked
+                                ? 'Remove bookmark'
+                                : 'Bookmark scan',
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            onPressed: onToggleBookmark,
+                            icon: Icon(
+                              item.isBookmarked
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              size: 19,
+                              color: item.isBookmarked
+                                  ? LensIQColors.neonCyan
+                                  : LensIQColors.textMuted,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Delete scan',
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
+                            padding: EdgeInsets.zero,
+                            visualDensity: VisualDensity.compact,
+                            onPressed: onDelete,
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 19,
+                              color: LensIQColors.textMuted,
+                            ),
+                          ),
+                        ],
                       ),
-                      const Spacer(),
-                      GestureDetector(
-                        onTap: onToggleBookmark,
-                        behavior: HitTestBehavior.opaque,
-                        child: Padding(
-                          padding: const EdgeInsets.only(left: 6, bottom: 4),
-                          child: Icon(
-                            item.isBookmarked
-                                ? Icons.bookmark_rounded
-                                : Icons.bookmark_border_rounded,
-                            size: 18,
-                            color: item.isBookmarked
-                                ? LensIQColors.neonCyan
-                                : LensIQColors.textMuted,
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: LensIQColors.textPrimary,
                           ),
                         ),
                       ),
-                      GestureDetector(
-                        onTap: onDelete,
-                        behavior: HitTestBehavior.opaque,
-                        child: const Padding(
-                          padding: EdgeInsets.only(left: 8, bottom: 4),
-                          child: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: LensIQColors.textMuted,
+                      const SizedBox(height: 4),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: Text(
+                          item.answer,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.35,
+                            color: LensIQColors.textSecondary,
                           ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    item.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: LensIQColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    item.answer,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      height: 1.35,
-                      color: LensIQColors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ScanThumbnail extends StatelessWidget {
-  const _ScanThumbnail({required this.item});
-
-  final ScanHistoryItem item;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 68,
-      height: 68,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: LensIQColors.neonCyan.withValues(alpha: 0.45),
-        ),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            LensIQColors.neonViolet.withValues(alpha: 0.25),
-            LensIQColors.bgIndigo,
-          ],
-        ),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(13),
-        child: item.imageBytes != null
-            ? Image.memory(
-                item.imageBytes!,
-                fit: BoxFit.cover,
-              )
-            : Icon(
-                item.mode.icon,
-                color: LensIQColors.neonCyan,
-                size: 28,
-              ),
-      ),
-    );
-  }
-}
-
-class _ModeBadge extends StatelessWidget {
-  const _ModeBadge({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(999),
-        color: LensIQColors.neonViolet.withValues(alpha: 0.20),
-        border: Border.all(
-          color: LensIQColors.neonViolet.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          fontSize: 10.5,
-          fontWeight: FontWeight.w600,
-          color: LensIQColors.textPrimary,
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyHistoryState extends StatelessWidget {
-  const _EmptyHistoryState({required this.onGoToLens});
-
-  final VoidCallback onGoToLens;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: GlassContainer(
-        borderRadius: 24,
-        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-        borderColor: LensIQColors.neonCyan.withValues(alpha: 0.35),
-        glowColor: LensIQColors.neonCyan,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 60,
-              height: 60,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [
-                    LensIQColors.neonViolet.withValues(alpha: 0.28),
-                    LensIQColors.neonCyan.withValues(alpha: 0.22),
-                  ],
-                ),
-                border: Border.all(
-                  color: LensIQColors.neonCyan.withValues(alpha: 0.5),
-                ),
-              ),
-              child: const Icon(
-                Icons.history_rounded,
-                size: 30,
-                color: LensIQColors.neonCyan,
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'No Recent Scans Yet',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: LensIQColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Snap or upload a photo to save your scans and AI answers offline.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                color: LensIQColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 18),
-            GestureDetector(
-              onTap: onGoToLens,
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 11,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  gradient: LensIQColors.primaryGlowGradient,
-                  boxShadow: [
-                    BoxShadow(
-                      color: LensIQColors.neonViolet.withValues(alpha: 0.38),
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: const Text(
-                  'Go to Lens',
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ScanDetailSheet extends StatelessWidget {
-  const _ScanDetailSheet({
-    required this.item,
-    required this.onOpenInLens,
-  });
-
-  final ScanHistoryItem item;
-  final VoidCallback onOpenInLens;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      child: GlassContainer(
-        borderRadius: 26,
-        padding: const EdgeInsets.all(20),
-        backgroundColor: LensIQColors.bgIndigo.withValues(alpha: 0.94),
-        borderColor: LensIQColors.neonCyan.withValues(alpha: 0.45),
-        glowColor: LensIQColors.neonViolet,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                _ModeBadge(label: item.mode.label),
-                const SizedBox(width: 8),
-                Text(
-                  _formatRelativeTime(item.createdAt),
-                  style: const TextStyle(
-                    fontSize: 11.5,
-                    color: LensIQColors.textMuted,
-                  ),
-                ),
-                const Spacer(),
-                IconButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(
-                    Icons.close_rounded,
-                    color: LensIQColors.textSecondary,
-                    size: 20,
-                  ),
-                  visualDensity: VisualDensity.compact,
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            if (item.imageBytes != null) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Image.memory(
-                  item.imageBytes!,
-                  height: 170,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                ),
-              ),
-              const SizedBox(height: 14),
-            ],
-            Text(
-              item.title,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: LensIQColors.textPrimary,
-              ),
-            ),
-            if (item.highlight != null) ...[
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 9,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(
-                    colors: [
-                      LensIQColors.neonViolet.withValues(alpha: 0.22),
-                      LensIQColors.neonCyan.withValues(alpha: 0.14),
-                    ],
-                  ),
-                  border: Border.all(
-                    color: LensIQColors.neonCyan.withValues(alpha: 0.35),
-                  ),
-                ),
-                child: Text(
-                  item.highlight!,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: LensIQColors.textPrimary,
-                  ),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            SelectableText(
-              item.answer,
-              style: const TextStyle(
-                fontSize: 13.5,
-                height: 1.45,
-                color: LensIQColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: GestureDetector(
-                onTap: onOpenInLens,
-                child: Container(
-                  height: 46,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    gradient: LensIQColors.primaryGlowGradient,
-                  ),
-                  alignment: Alignment.center,
-                  child: const Text(
-                    'Open in Lens',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
   }
-}
-
-String _formatRelativeTime(DateTime time) {
-  final diff = DateTime.now().difference(time);
-  if (diff.inMinutes < 1) return 'Just now';
-  if (diff.inHours < 1) return '${diff.inMinutes}m ago';
-  if (diff.inDays < 1) return '${diff.inHours}h ago';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  return '${time.day}/${time.month}/${time.year}';
 }

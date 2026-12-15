@@ -19,27 +19,49 @@ void main() {
 }
 
 class LensIQApp extends StatelessWidget {
-  const LensIQApp({super.key});
+  const LensIQApp({
+    super.key,
+    this.cubit,
+    this.home,
+  });
+
+  final LensCubit? cubit;
+  final Widget? home;
 
   @override
   Widget build(BuildContext context) {
+    final child = MaterialApp(
+      title: 'LensIQ',
+      debugShowCheckedModeBanner: false,
+      themeMode: ThemeMode.dark,
+      darkTheme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: LensIQColors.bgDeep,
+        canvasColor: LensIQColors.bgDeep,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: LensIQColors.neonViolet,
+          brightness: Brightness.dark,
+        ),
+        textSelectionTheme: TextSelectionThemeData(
+          cursorColor: LensIQColors.neonCyan,
+          selectionColor: LensIQColors.neonViolet.withValues(alpha: 0.35),
+          selectionHandleColor: LensIQColors.neonCyan,
+        ),
+        useMaterial3: true,
+      ),
+      home: home ?? const SplashScreen(),
+    );
+
+    if (cubit != null) {
+      return BlocProvider<LensCubit>.value(
+        value: cubit!,
+        child: child,
+      );
+    }
+
     return BlocProvider(
       create: (_) => LensCubit(),
-      child: MaterialApp(
-        title: 'LensIQ',
-        debugShowCheckedModeBanner: false,
-        themeMode: ThemeMode.dark,
-        darkTheme: ThemeData(
-          brightness: Brightness.dark,
-          scaffoldBackgroundColor: LensIQColors.bgDeep,
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: LensIQColors.neonViolet,
-            brightness: Brightness.dark,
-          ),
-          useMaterial3: true,
-        ),
-        home: const SplashScreen(),
-      ),
+      child: child,
     );
   }
 }

@@ -4,21 +4,36 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/lensiq_theme.dart';
 import 'glass_container.dart';
+import 'scan_common_widgets.dart';
 
 /// Middle floating glassmorphic card showing either a picked/captured image or
-/// the default notebook math & geometry preview.
+/// the default notebook math & geometry sample demo.
 class CapturedPreviewCard extends StatelessWidget {
   const CapturedPreviewCard({
     super.key,
     this.imageBytes,
+    this.imagePath,
+    this.imageName,
+    this.isLoading = false,
     this.onClear,
   });
 
   final Uint8List? imageBytes;
+  final String? imagePath;
+  final String? imageName;
+  final bool isLoading;
   final VoidCallback? onClear;
+
+  bool get _hasImage =>
+      (imageBytes != null && imageBytes!.isNotEmpty) ||
+      (imagePath != null && imagePath!.isNotEmpty);
 
   @override
   Widget build(BuildContext context) {
+    final badgeLabel = _hasImage ? 'Captured' : 'Sample Demo';
+    final badgeDotColor =
+        _hasImage ? LensIQColors.neonCyan : LensIQColors.neonViolet;
+
     return GlassContainer(
       borderRadius: 22,
       padding: const EdgeInsets.all(10),
@@ -29,7 +44,7 @@ class CapturedPreviewCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(15),
             child: Container(
-              height: 162,
+              constraints: const BoxConstraints(minHeight: 162, maxHeight: 196),
               width: double.infinity,
               decoration: const BoxDecoration(
                 gradient: LinearGradient(
@@ -41,17 +56,41 @@ class CapturedPreviewCard extends StatelessWidget {
                   ],
                 ),
               ),
-              child: imageBytes != null
-                  ? Image.memory(
-                      imageBytes!,
-                      width: double.infinity,
-                      height: 162,
-                      fit: BoxFit.cover,
+              child: _hasImage
+                  ? Semantics(
+                      button: true,
+                      label: 'Tap to zoom captured image preview',
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 170,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            ScanImageView(
+                              imageBytes: imageBytes,
+                              imagePath: imagePath,
+                              height: 170,
+                              fit: BoxFit.cover,
+                            ),
+                            Material(
+                              type: MaterialType.transparency,
+                              child: InkWell(
+                                onTap: () => showImageZoomDialog(
+                                  context,
+                                  imageBytes: imageBytes,
+                                  imagePath: imagePath,
+                                  title: imageName,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     )
                   : CustomPaint(
                       painter: _NotebookMathPainter(),
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+                        padding: const EdgeInsets.fromLTRB(16, 26, 16, 14),
                         child: Row(
                           children: [
                             Expanded(
@@ -96,8 +135,8 @@ class CapturedPreviewCard extends StatelessWidget {
                             ),
                             const SizedBox(width: 12),
                             SizedBox(
-                              width: 108,
-                              height: 108,
+                              width: 104,
+                              height: 104,
                               child: CustomPaint(
                                 painter: _GeometryDiagramPainter(),
                               ),
@@ -108,30 +147,80 @@ class CapturedPreviewCard extends StatelessWidget {
                     ),
             ),
           ),
-          if (imageBytes != null && onClear != null)
-            Positioned(
-              top: 10,
-              left: 10,
-              child: GestureDetector(
-                onTap: onClear,
+          if (isLoading)
+            Positioned.fill(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(15),
                 child: Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: LensIQColors.bgDeep.withValues(alpha: 0.78),
-                    border: Border.all(
-                      color: LensIQColors.neonViolet.withValues(alpha: 0.55),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.close_rounded,
-                    size: 14,
-                    color: LensIQColors.textPrimary,
+                  color: LensIQColors.bgDeep.withValues(alpha: 0.72),
+                  alignment: Alignment.center,
+                  child: const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 26,
+                        height: 26,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.6,
+                          color: LensIQColors.neonCyan,
+                        ),
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        'Loading image...',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: LensIQColors.textPrimary,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
-          // 'Captured' tag
+          if (_hasImage && onClear != null)
+            Positioned(
+              top: 0,
+              left: 0,
+              child: Tooltip(
+                message: 'Remove image',
+                child: Semantics(
+                  button: true,
+                  label: 'Remove captured image',
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      onTap: onClear,
+                      borderRadius: BorderRadius.circular(24),
+                      child: SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(6),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: LensIQColors.bgDeep.withValues(alpha: 0.82),
+                              border: Border.all(
+                                color: LensIQColors.neonViolet
+                                    .withValues(alpha: 0.6),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              size: 15,
+                              color: LensIQColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // Status badge ('Sample Demo' vs 'Captured')
           Positioned(
             top: 10,
             right: 10,
@@ -139,13 +228,13 @@ class CapturedPreviewCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(999),
-                color: LensIQColors.bgDeep.withValues(alpha: 0.78),
+                color: LensIQColors.bgDeep.withValues(alpha: 0.80),
                 border: Border.all(
-                  color: LensIQColors.neonCyan.withValues(alpha: 0.55),
+                  color: badgeDotColor.withValues(alpha: 0.55),
                 ),
                 boxShadow: [
                   BoxShadow(
-                    color: LensIQColors.neonCyan.withValues(alpha: 0.25),
+                    color: badgeDotColor.withValues(alpha: 0.25),
                     blurRadius: 10,
                   ),
                 ],
@@ -156,15 +245,15 @@ class CapturedPreviewCard extends StatelessWidget {
                   Container(
                     width: 6,
                     height: 6,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: LensIQColors.neonCyan,
+                      color: badgeDotColor,
                     ),
                   ),
                   const SizedBox(width: 6),
-                  const Text(
-                    'Captured',
-                    style: TextStyle(
+                  Text(
+                    badgeLabel,
+                    style: const TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: LensIQColors.textPrimary,
@@ -174,6 +263,81 @@ class CapturedPreviewCard extends StatelessWidget {
               ),
             ),
           ),
+          // Image filename + zoom hint overlay when an image is loaded
+          if (_hasImage)
+            Positioned(
+              left: 10,
+              right: 10,
+              bottom: 10,
+              child: IgnorePointer(
+                child: Row(
+                  children: [
+                    if (imageName != null && imageName!.trim().isNotEmpty)
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: LensIQColors.bgDeep.withValues(alpha: 0.78),
+                            border: Border.all(
+                              color:
+                                  LensIQColors.neonViolet.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Text(
+                            imageName!.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                              color: LensIQColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        color: LensIQColors.bgDeep.withValues(alpha: 0.78),
+                        border: Border.all(
+                          color: LensIQColors.neonCyan.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.zoom_out_map_rounded,
+                            size: 13,
+                            color: LensIQColors.neonCyan,
+                          ),
+                          SizedBox(width: 4),
+                          Text(
+                            'Zoom',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: LensIQColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -208,7 +372,6 @@ class _GeometryDiagramPainter extends CustomPainter {
       ..color = LensIQColors.textMuted.withValues(alpha: 0.45)
       ..strokeWidth = 1.2;
 
-    // X and Y axes
     canvas.drawLine(
       Offset(12, size.height - 16),
       Offset(size.width - 6, size.height - 16),
@@ -220,7 +383,6 @@ class _GeometryDiagramPainter extends CustomPainter {
       axisPaint,
     );
 
-    // Shaded area under curve
     final curvePath = Path()
       ..moveTo(16, size.height - 16)
       ..quadraticBezierTo(
@@ -245,7 +407,6 @@ class _GeometryDiagramPainter extends CustomPainter {
         ).createShader(Rect.fromLTWH(0, 0, size.width, size.height)),
     );
 
-    // Glowing parabola stroke
     final strokePath = Path()
       ..moveTo(16, size.height - 16)
       ..quadraticBezierTo(
@@ -263,7 +424,6 @@ class _GeometryDiagramPainter extends CustomPainter {
         ..strokeWidth = 2.0,
     );
 
-    // Right-angle geometry triangle overlay
     final triPaint = Paint()
       ..color = LensIQColors.neonViolet.withValues(alpha: 0.8)
       ..style = PaintingStyle.stroke

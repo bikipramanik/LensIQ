@@ -18,6 +18,24 @@ class CosmicBackground extends StatelessWidget {
     return Stack(
       children: [
         const Positioned.fill(
+          child: RepaintBoundary(
+            child: _StaticCosmicLayer(),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
+}
+
+class _StaticCosmicLayer extends StatelessWidget {
+  const _StaticCosmicLayer();
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        const Positioned.fill(
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -66,7 +84,6 @@ class CosmicBackground extends StatelessWidget {
             ),
           ),
         ),
-        child,
       ],
     );
   }

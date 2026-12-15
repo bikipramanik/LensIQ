@@ -61,11 +61,18 @@ class LensState {
     this.activeInsightAction,
     this.capturedImageBytes,
     this.capturedImageName,
+    this.capturedImagePath,
     this.activeScanId,
+    this.customPrompt = '',
     this.scanHistory = const [],
     this.apiKey = '',
+    this.isEnvApiKeyConfigured = false,
     this.aiLanguage = AiLanguage.english,
     this.outputLength = OutputLength.detailed,
+    this.isLoadingHistory = false,
+    this.isLoadingImage = false,
+    this.isAnalyzing = false,
+    this.errorMessage,
   });
 
   final AnalysisMode selectedMode;
@@ -73,19 +80,33 @@ class LensState {
   final String? activeInsightAction;
   final Uint8List? capturedImageBytes;
   final String? capturedImageName;
+  final String? capturedImagePath;
   final String? activeScanId;
+  final String customPrompt;
   final List<ScanHistoryItem> scanHistory;
   final String apiKey;
+  final bool isEnvApiKeyConfigured;
   final AiLanguage aiLanguage;
   final OutputLength outputLength;
+  final bool isLoadingHistory;
+  final bool isLoadingImage;
+  final bool isAnalyzing;
+  final String? errorMessage;
 
-  bool get isCurrentInsightBookmarked {
-    if (activeScanId == null) return false;
+  bool get hasActiveImage =>
+      (capturedImageBytes != null && capturedImageBytes!.isNotEmpty) ||
+      (capturedImagePath != null && capturedImagePath!.isNotEmpty);
+
+  ScanHistoryItem? get activeScanItem {
+    final id = activeScanId;
+    if (id == null) return null;
     for (final item in scanHistory) {
-      if (item.id == activeScanId) return item.isBookmarked;
+      if (item.id == id) return item;
     }
-    return false;
+    return null;
   }
+
+  bool get isCurrentInsightBookmarked => activeScanItem?.isBookmarked ?? false;
 
   List<ScanHistoryItem> get bookmarkedInsights =>
       scanHistory.where((item) => item.isBookmarked).toList(growable: false);
@@ -97,13 +118,22 @@ class LensState {
     bool clearInsightAction = false,
     Uint8List? capturedImageBytes,
     String? capturedImageName,
+    String? capturedImagePath,
+    bool clearCapturedImagePath = false,
     bool clearCapturedImage = false,
     String? activeScanId,
     bool clearActiveScanId = false,
+    String? customPrompt,
     List<ScanHistoryItem>? scanHistory,
     String? apiKey,
+    bool? isEnvApiKeyConfigured,
     AiLanguage? aiLanguage,
     OutputLength? outputLength,
+    bool? isLoadingHistory,
+    bool? isLoadingImage,
+    bool? isAnalyzing,
+    String? errorMessage,
+    bool clearErrorMessage = false,
   }) {
     return LensState(
       selectedMode: selectedMode ?? this.selectedMode,
@@ -117,12 +147,23 @@ class LensState {
       capturedImageName: clearCapturedImage
           ? null
           : (capturedImageName ?? this.capturedImageName),
+      capturedImagePath: clearCapturedImage || clearCapturedImagePath
+          ? null
+          : (capturedImagePath ?? this.capturedImagePath),
       activeScanId:
           clearActiveScanId ? null : (activeScanId ?? this.activeScanId),
+      customPrompt: customPrompt ?? this.customPrompt,
       scanHistory: scanHistory ?? this.scanHistory,
       apiKey: apiKey ?? this.apiKey,
+      isEnvApiKeyConfigured:
+          isEnvApiKeyConfigured ?? this.isEnvApiKeyConfigured,
       aiLanguage: aiLanguage ?? this.aiLanguage,
       outputLength: outputLength ?? this.outputLength,
+      isLoadingHistory: isLoadingHistory ?? this.isLoadingHistory,
+      isLoadingImage: isLoadingImage ?? this.isLoadingImage,
+      isAnalyzing: isAnalyzing ?? this.isAnalyzing,
+      errorMessage:
+          clearErrorMessage ? null : (errorMessage ?? this.errorMessage),
     );
   }
 
@@ -134,25 +175,45 @@ class LensState {
           selectedMode == other.selectedMode &&
           selectedTabIndex == other.selectedTabIndex &&
           activeInsightAction == other.activeInsightAction &&
-          capturedImageBytes == other.capturedImageBytes &&
+          listEquals(capturedImageBytes, other.capturedImageBytes) &&
           capturedImageName == other.capturedImageName &&
+          capturedImagePath == other.capturedImagePath &&
           activeScanId == other.activeScanId &&
+          customPrompt == other.customPrompt &&
           listEquals(scanHistory, other.scanHistory) &&
           apiKey == other.apiKey &&
+          isEnvApiKeyConfigured == other.isEnvApiKeyConfigured &&
           aiLanguage == other.aiLanguage &&
-          outputLength == other.outputLength;
+          outputLength == other.outputLength &&
+          isLoadingHistory == other.isLoadingHistory &&
+          isLoadingImage == other.isLoadingImage &&
+          isAnalyzing == other.isAnalyzing &&
+          errorMessage == other.errorMessage;
 
   @override
   int get hashCode => Object.hash(
         selectedMode,
         selectedTabIndex,
         activeInsightAction,
-        capturedImageBytes,
+        capturedImageBytes?.length,
+        capturedImageBytes != null && capturedImageBytes!.isNotEmpty
+            ? capturedImageBytes!.first
+            : null,
+        capturedImageBytes != null && capturedImageBytes!.isNotEmpty
+            ? capturedImageBytes!.last
+            : null,
         capturedImageName,
+        capturedImagePath,
         activeScanId,
+        customPrompt,
         Object.hashAll(scanHistory),
         apiKey,
+        isEnvApiKeyConfigured,
         aiLanguage,
         outputLength,
+        isLoadingHistory,
+        isLoadingImage,
+        isAnalyzing,
+        errorMessage,
       );
 }

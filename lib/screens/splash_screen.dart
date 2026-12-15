@@ -16,7 +16,8 @@ class SplashScreen extends StatefulWidget {
   State<SplashScreen> createState() => _SplashScreenState();
 }
 
-class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMixin {
+class _SplashScreenState extends State<SplashScreen>
+    with TickerProviderStateMixin {
   late final AnimationController _introController;
   late final AnimationController _orbitController;
 
@@ -32,6 +33,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
   late final Animation<double> _footerOpacity;
 
   Timer? _navigationTimer;
+  bool _hasNavigated = false;
 
   @override
   void initState() {
@@ -39,7 +41,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
 
     _introController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2200),
+      duration: const Duration(milliseconds: 1800),
     );
 
     _orbitController = AnimationController(
@@ -76,55 +78,60 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
     _titleOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _introController,
-        curve: const Interval(0.38, 0.72, curve: Curves.easeOut),
+        curve: const Interval(0.35, 0.70, curve: Curves.easeOut),
       ),
     );
-    _titleSlide = Tween<Offset>(begin: const Offset(0, 0.25), end: Offset.zero).animate(
+    _titleSlide =
+        Tween<Offset>(begin: const Offset(0, 0.25), end: Offset.zero).animate(
       CurvedAnimation(
         parent: _introController,
-        curve: const Interval(0.38, 0.72, curve: Curves.easeOutCubic),
+        curve: const Interval(0.35, 0.70, curve: Curves.easeOutCubic),
       ),
     );
     _titleSpacing = Tween<double>(begin: 6.0, end: -0.5).animate(
       CurvedAnimation(
         parent: _introController,
-        curve: const Interval(0.38, 0.76, curve: Curves.easeOutCubic),
+        curve: const Interval(0.35, 0.75, curve: Curves.easeOutCubic),
       ),
     );
 
     _aboutOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _introController,
-        curve: const Interval(0.55, 0.88, curve: Curves.easeOut),
+        curve: const Interval(0.52, 0.86, curve: Curves.easeOut),
       ),
     );
-    _aboutSlide = Tween<Offset>(begin: const Offset(0, 0.18), end: Offset.zero).animate(
+    _aboutSlide =
+        Tween<Offset>(begin: const Offset(0, 0.18), end: Offset.zero).animate(
       CurvedAnimation(
         parent: _introController,
-        curve: const Interval(0.55, 0.88, curve: Curves.easeOutCubic),
+        curve: const Interval(0.52, 0.86, curve: Curves.easeOutCubic),
       ),
     );
 
     _footerOpacity = Tween<double>(begin: 0.0, end: 1.0).animate(
       CurvedAnimation(
         parent: _introController,
-        curve: const Interval(0.72, 1.0, curve: Curves.easeOut),
+        curve: const Interval(0.68, 1.0, curve: Curves.easeOut),
       ),
     );
 
     _introController.forward();
-
-    _navigationTimer = Timer(const Duration(milliseconds: 3000), _navigateToHome);
+    _navigationTimer =
+        Timer(const Duration(milliseconds: 2200), _navigateToHome);
   }
 
   void _navigateToHome() {
-    if (!mounted) return;
+    if (!mounted || _hasNavigated) return;
+    _hasNavigated = true;
+    _navigationTimer?.cancel();
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
-        transitionDuration: const Duration(milliseconds: 550),
+        transitionDuration: const Duration(milliseconds: 500),
         pageBuilder: (_, _, _) => const LensHomeScreen(),
         transitionsBuilder: (_, animation, _, child) {
-          final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+          final curved =
+              CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
           return FadeTransition(
             opacity: curved,
             child: ScaleTransition(
@@ -147,92 +154,151 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
+    const logoChild = ClipRRect(
+      borderRadius: BorderRadius.all(Radius.circular(27)),
+      child: Image(
+        image: AssetImage('assets/images/logo.png'),
+        fit: BoxFit.cover,
+      ),
+    );
+
     return Scaffold(
       backgroundColor: LensIQColors.bgDeep,
-      body: CosmicBackground(
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-            child: Column(
-              children: [
-                const Spacer(flex: 2),
-                AnimatedBuilder(
-                  animation: Listenable.merge([_introController, _orbitController]),
-                  builder: (context, _) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 210,
-                          height: 210,
-                          child: Stack(
-                            alignment: Alignment.center,
+      body: Semantics(
+        button: true,
+        label: 'Tap anywhere to continue to LensIQ',
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _navigateToHome,
+          child: CosmicBackground(
+            child: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  return SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 24,
+                    ),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: math.max(0, constraints.maxHeight - 48),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const SizedBox(height: 12),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              FadeTransition(
-                                opacity: _ringOpacity,
-                                child: ScaleTransition(
-                                  scale: _ringScale,
-                                  child: CustomPaint(
-                                    size: const Size(210, 210),
-                                    painter: _OrbitingLensRingsPainter(
-                                      progress: _orbitController.value,
+                              SizedBox(
+                                width: 210,
+                                height: 210,
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    FadeTransition(
+                                      opacity: _ringOpacity,
+                                      child: ScaleTransition(
+                                        scale: _ringScale,
+                                        child: RepaintBoundary(
+                                          child: AnimatedBuilder(
+                                            animation: _orbitController,
+                                            builder: (context, _) => CustomPaint(
+                                              size: const Size(210, 210),
+                                              painter: _OrbitingLensRingsPainter(
+                                                progress: _orbitController.value,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    FadeTransition(
+                                      opacity: _logoOpacity,
+                                      child: ScaleTransition(
+                                        scale: _logoScale,
+                                        child: AnimatedBuilder(
+                                          animation: _orbitController,
+                                          builder: (context, child) =>
+                                              _GlowingLogoEmblem(
+                                            pulse: _orbitController.value,
+                                            child: child!,
+                                          ),
+                                          child: logoChild,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 26),
+                              SlideTransition(
+                                position: _titleSlide,
+                                child: FadeTransition(
+                                  opacity: _titleOpacity,
+                                  child: AnimatedBuilder(
+                                    animation: _titleSpacing,
+                                    builder: (context, _) => ShaderMask(
+                                      shaderCallback: (bounds) => LensIQColors
+                                          .primaryGlowGradient
+                                          .createShader(bounds),
+                                      child: Text(
+                                        'LensIQ',
+                                        style: TextStyle(
+                                          fontSize: 42,
+                                          fontWeight: FontWeight.w800,
+                                          color: Colors.white,
+                                          letterSpacing: _titleSpacing.value,
+                                          height: 1.05,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                              FadeTransition(
-                                opacity: _logoOpacity,
-                                child: ScaleTransition(
-                                  scale: _logoScale,
-                                  child: _GlowingLogoEmblem(
-                                    pulse: _orbitController.value,
-                                  ),
+                              const SizedBox(height: 18),
+                              SlideTransition(
+                                position: _aboutSlide,
+                                child: FadeTransition(
+                                  opacity: _aboutOpacity,
+                                  child: const _AboutAppCard(),
                                 ),
                               ),
                             ],
                           ),
-                        ),
-                        const SizedBox(height: 26),
-                        SlideTransition(
-                          position: _titleSlide,
-                          child: FadeTransition(
-                            opacity: _titleOpacity,
-                            child: ShaderMask(
-                              shaderCallback: (bounds) => LensIQColors.primaryGlowGradient.createShader(bounds),
-                              child: Text(
-                                'LensIQ',
-                                style: TextStyle(
-                                  fontSize: 42,
-                                  fontWeight: FontWeight.w800,
-                                  color: Colors.white,
-                                  letterSpacing: _titleSpacing.value,
-                                  height: 1.05,
-                                ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 24),
+                            child: FadeTransition(
+                              opacity: _footerOpacity,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AnimatedBuilder(
+                                    animation: _orbitController,
+                                    builder: (context, _) =>
+                                        _InitializingFooter(
+                                      progress: _orbitController.value,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Tap anywhere to skip',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: LensIQColors.textMuted
+                                          .withValues(alpha: 0.78),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 18),
-                        SlideTransition(
-                          position: _aboutSlide,
-                          child: FadeTransition(
-                            opacity: _aboutOpacity,
-                            child: const _AboutAppCard(),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-                const Spacer(flex: 3),
-                FadeTransition(
-                  opacity: _footerOpacity,
-                  child: AnimatedBuilder(
-                    animation: _orbitController,
-                    builder: (context, _) => _InitializingFooter(progress: _orbitController.value),
-                  ),
-                ),
-              ],
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -242,9 +308,13 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
 }
 
 class _GlowingLogoEmblem extends StatelessWidget {
-  const _GlowingLogoEmblem({required this.pulse});
+  const _GlowingLogoEmblem({
+    required this.pulse,
+    required this.child,
+  });
 
   final double pulse;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
@@ -258,24 +328,20 @@ class _GlowingLogoEmblem extends StatelessWidget {
         gradient: LensIQColors.borderGlowGradient,
         boxShadow: [
           BoxShadow(
-            color: LensIQColors.neonViolet.withValues(alpha: 0.45 + glowBoost * 0.2),
+            color:
+                LensIQColors.neonViolet.withValues(alpha: 0.45 + glowBoost * 0.2),
             blurRadius: 28 + glowBoost * 10,
             spreadRadius: 2,
           ),
           BoxShadow(
-            color: LensIQColors.neonCyan.withValues(alpha: 0.25 + glowBoost * 0.15),
+            color:
+                LensIQColors.neonCyan.withValues(alpha: 0.25 + glowBoost * 0.15),
             blurRadius: 24,
             offset: const Offset(4, 6),
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(27),
-        child: Image.asset(
-          'assets/images/logo.png',
-          fit: BoxFit.cover,
-        ),
-      ),
+      child: child,
     );
   }
 }
@@ -384,7 +450,6 @@ class _OrbitingLensRingsPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final angle = progress * math.pi * 2;
 
-    // Outer dashed-like neon arc
     final outerPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6
@@ -403,7 +468,6 @@ class _OrbitingLensRingsPainter extends CustomPainter {
 
     canvas.drawCircle(center, size.width * 0.47, outerPaint);
 
-    // Inner counter-rotating magenta/violet ring
     final innerPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2
@@ -421,7 +485,6 @@ class _OrbitingLensRingsPainter extends CustomPainter {
 
     canvas.drawCircle(center, size.width * 0.38, innerPaint);
 
-    // Orbiting neon dot on outer ring
     final dotRadius = size.width * 0.47;
     final dotPos = Offset(
       center.dx + dotRadius * math.cos(angle),

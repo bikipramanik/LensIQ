@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../cubit/lens_state.dart';
+import '../services/ai_analysis_service.dart';
 import '../widgets/ai_insight_card.dart';
 import '../widgets/bottom_action_bar.dart';
 import '../widgets/captured_preview_card.dart';
@@ -14,8 +15,17 @@ class LensTab extends StatelessWidget {
     super.key,
     required this.selectedMode,
     required this.capturedImageBytes,
+    this.capturedImagePath,
+    this.capturedImageName,
+    required this.insightContent,
     required this.activeInsightAction,
     required this.isCurrentInsightBookmarked,
+    this.isLoadingImage = false,
+    this.isAnalyzing = false,
+    this.errorMessage,
+    this.customPrompt = '',
+    this.onCustomPromptChanged,
+    this.onDismissError,
     required this.onModeSelected,
     required this.onClearCapturedImage,
     required this.onBookmarkTap,
@@ -26,12 +36,21 @@ class LensTab extends StatelessWidget {
 
   final AnalysisMode selectedMode;
   final Uint8List? capturedImageBytes;
+  final String? capturedImagePath;
+  final String? capturedImageName;
+  final AiInsightContent insightContent;
   final String? activeInsightAction;
   final bool isCurrentInsightBookmarked;
+  final bool isLoadingImage;
+  final bool isAnalyzing;
+  final String? errorMessage;
+  final String customPrompt;
+  final ValueChanged<String>? onCustomPromptChanged;
+  final VoidCallback? onDismissError;
   final ValueChanged<AnalysisMode> onModeSelected;
   final VoidCallback onClearCapturedImage;
   final VoidCallback onBookmarkTap;
-  final ValueChanged<String> onActionTap;
+  final ValueChanged<InsightAction> onActionTap;
   final VoidCallback onSnapPhoto;
   final VoidCallback onUpload;
 
@@ -46,19 +65,33 @@ class LensTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 8),
-                ModeSelector(selectedMode: selectedMode, onModeSelected: onModeSelected),
-                const SizedBox(height: 18),
+                ModeSelector(
+                  selectedMode: selectedMode,
+                  onModeSelected: onModeSelected,
+                ),
+                const SizedBox(height: 16),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: CapturedPreviewCard(imageBytes: capturedImageBytes, onClear: onClearCapturedImage),
+                  child: CapturedPreviewCard(
+                    imageBytes: capturedImageBytes,
+                    imagePath: capturedImagePath,
+                    imageName: capturedImageName,
+                    isLoading: isLoadingImage,
+                    onClear: onClearCapturedImage,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20),
                   child: AiInsightCard(
-                    mode: selectedMode,
+                    content: insightContent,
                     activeAction: activeInsightAction,
                     isBookmarked: isCurrentInsightBookmarked,
+                    isAnalyzing: isAnalyzing,
+                    errorMessage: errorMessage,
+                    customPrompt: customPrompt,
+                    onCustomPromptChanged: onCustomPromptChanged,
+                    onDismissError: onDismissError,
                     onBookmarkTap: onBookmarkTap,
                     onActionTap: onActionTap,
                   ),
@@ -70,6 +103,7 @@ class LensTab extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
           child: SnapUploadButtons(
+            isLoading: isLoadingImage,
             onSnapPhoto: onSnapPhoto,
             onUpload: onUpload,
           ),
