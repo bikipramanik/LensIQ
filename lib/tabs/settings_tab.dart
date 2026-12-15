@@ -1,12 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../cubit/lens_state.dart';
 import '../theme/lensiq_theme.dart';
-import 'glass_container.dart';
+import '../widgets/glass_container.dart';
 
 /// Settings tab view with API key input, AI language, output length, and Clear History.
-class SettingsView extends StatefulWidget {
-  const SettingsView({
+class SettingsTab extends StatefulWidget {
+  const SettingsTab({
     super.key,
     required this.apiKey,
     required this.aiLanguage,
@@ -28,10 +28,10 @@ class SettingsView extends StatefulWidget {
   final VoidCallback onClearHistory;
 
   @override
-  State<SettingsView> createState() => _SettingsViewState();
+  State<SettingsTab> createState() => _SettingsTabState();
 }
 
-class _SettingsViewState extends State<SettingsView> {
+class _SettingsTabState extends State<SettingsTab> {
   late final TextEditingController _apiKeyController;
   bool _obscureApiKey = true;
 
@@ -42,7 +42,7 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   @override
-  void didUpdateWidget(covariant SettingsView oldWidget) {
+  void didUpdateWidget(covariant SettingsTab oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.apiKey != widget.apiKey &&
         _apiKeyController.text != widget.apiKey) {

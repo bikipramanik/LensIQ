@@ -1,12 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/scan_history_item.dart';
 import '../theme/lensiq_theme.dart';
-import 'glass_container.dart';
+import '../widgets/glass_container.dart';
 
-/// Scrollable Recent Scans view for the History tab, styled with cosmic glassmorphism.
-class RecentScansView extends StatelessWidget {
-  const RecentScansView({
+/// Scrollable Recent Scans tab for History, styled with cosmic glassmorphism.
+class RecentScansTab extends StatelessWidget {
+  const RecentScansTab({
     super.key,
     required this.items,
     required this.onOpenItem,

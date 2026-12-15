@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../cubit/lens_state.dart';
 import '../theme/lensiq_theme.dart';

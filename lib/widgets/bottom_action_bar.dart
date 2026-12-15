@@ -1,23 +1,19 @@
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/lensiq_theme.dart';
 
-/// Bottom action buttons ('Snap Photo' & 'Upload') and minimalist glowing tab bar.
+/// Minimalist glowing bottom tab bar.
 class BottomActionSection extends StatelessWidget {
   const BottomActionSection({
     super.key,
     required this.selectedTabIndex,
     required this.onTabSelected,
-    required this.onSnapPhoto,
-    required this.onUpload,
   });
 
   final int selectedTabIndex;
   final ValueChanged<int> onTabSelected;
-  final VoidCallback onSnapPhoto;
-  final VoidCallback onUpload;
 
   @override
   Widget build(BuildContext context) {
@@ -26,7 +22,7 @@ class BottomActionSection extends StatelessWidget {
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
           decoration: BoxDecoration(
             color: LensIQColors.bgDeep.withValues(alpha: 0.78),
             border: Border(
@@ -37,32 +33,42 @@ class BottomActionSection extends StatelessWidget {
           ),
           child: SafeArea(
             top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: _SnapPhotoButton(onTap: onSnapPhoto),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      flex: 2,
-                      child: _UploadButton(onTap: onUpload),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                _MinimalTabBar(
-                  selectedIndex: selectedTabIndex,
-                  onTap: onTabSelected,
-                ),
-              ],
+            child: _MinimalTabBar(
+              selectedIndex: selectedTabIndex,
+              onTap: onTabSelected,
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Primary capture action row ('Snap Photo' & 'Upload') for the Lens tab.
+class SnapUploadButtons extends StatelessWidget {
+  const SnapUploadButtons({
+    super.key,
+    required this.onSnapPhoto,
+    required this.onUpload,
+  });
+
+  final VoidCallback onSnapPhoto;
+  final VoidCallback onUpload;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: _SnapPhotoButton(onTap: onSnapPhoto),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: _UploadButton(onTap: onUpload),
+        ),
+      ],
     );
   }
 }

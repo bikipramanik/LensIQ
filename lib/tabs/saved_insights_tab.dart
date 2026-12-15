@@ -1,13 +1,13 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../cubit/lens_state.dart';
 import '../models/scan_history_item.dart';
 import '../theme/lensiq_theme.dart';
-import 'glass_container.dart';
+import '../widgets/glass_container.dart';
 
 /// Collection of starred/bookmarked AI solutions, summaries, and extracted data.
-class SavedInsightsView extends StatefulWidget {
-  const SavedInsightsView({
+class SavedInsightsTab extends StatefulWidget {
+  const SavedInsightsTab({
     super.key,
     required this.items,
     required this.onOpenItem,
@@ -21,10 +21,10 @@ class SavedInsightsView extends StatefulWidget {
   final VoidCallback onGoToLens;
 
   @override
-  State<SavedInsightsView> createState() => _SavedInsightsViewState();
+  State<SavedInsightsTab> createState() => _SavedInsightsTabState();
 }
 
-class _SavedInsightsViewState extends State<SavedInsightsView> {
+class _SavedInsightsTabState extends State<SavedInsightsTab> {
   AnalysisMode? _selectedFilter;
 
   @override

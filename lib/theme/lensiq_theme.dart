@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Color tokens and gradients matching the LensIQ cosmic neon logo.
 abstract final class LensIQColors {
