@@ -418,4 +418,99 @@ void main() {
     // Failed analysis must not leave an empty/incomplete scan in history
     expect(cubit.state.scanHistory, isEmpty);
   });
+
+  test('retryAnalysis recovers from failure and persists completed result', () async {
+    var attempt = 0;
+    final geminiService = GeminiAiService(
+      envApiKeyOverride: 'env-key',
+      clientFactory: () => MockClient.streaming((_, _) async {
+        attempt += 1;
+        if (attempt == 1) {
+          throw http.ClientException('Temporary offline');
+        }
+        final sse = 'data: ${jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {'text': 'HIGHLIGHT: Retried success\n\n### Steps\n1. Solved'},
+                ],
+              },
+            },
+          ],
+        })}\n\ndata: [DONE]\n\n';
+        return http.StreamedResponse(Stream.value(utf8.encode(sse)), 200);
+      }),
+    );
+
+    final cubit = LensCubit(
+      pickImage: (_) async => XFile.fromData(
+        Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+        name: 'retry.png',
+      ),
+      historyStorage: ScanHistoryStorage(
+        imageFileStorage: _InMemoryImageFileStorage(),
+      ),
+      settingsStorage: SettingsStorage(
+        secureStore: _FakeSecureStore(),
+        isWebOverride: false,
+      ),
+      geminiService: geminiService,
+      autoLoad: false,
+    );
+    addTearDown(cubit.close);
+
+    await cubit.pickImage(ImageSource.gallery);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(cubit.state.isAnalyzing, isFalse);
+    expect(cubit.state.errorMessage, isNotNull);
+    expect(cubit.state.scanHistory, isEmpty);
+
+    await cubit.retryAnalysis();
+    expect(cubit.state.isAnalyzing, isFalse);
+    expect(cubit.state.errorMessage, isNull);
+    expect(cubit.state.streamedHighlight, 'Retried success');
+    expect(cubit.state.scanHistory.length, 1);
+    expect(cubit.state.scanHistory.first.isAiGenerated, isTrue);
+    expect(cubit.state.scanHistory.first.answer, contains('### Steps'));
+  });
+
+  test('clearCapturedImage cancels active analysis and cleans orphan image', () async {
+    final fileStorage = _InMemoryImageFileStorage();
+    final pendingController = StreamController<List<int>>();
+
+    final cubit = LensCubit(
+      pickImage: (_) async => XFile.fromData(
+        Uint8List.fromList([0x89, 0x50, 0x4E, 0x47]),
+        name: 'cancel.png',
+      ),
+      historyStorage: ScanHistoryStorage(imageFileStorage: fileStorage),
+      settingsStorage: SettingsStorage(
+        secureStore: _FakeSecureStore(),
+        isWebOverride: false,
+      ),
+      geminiService: GeminiAiService(
+        envApiKeyOverride: 'env-key',
+        clientFactory: () => MockClient.streaming(
+          (_, _) async => http.StreamedResponse(pendingController.stream, 200),
+        ),
+      ),
+      autoLoad: false,
+    );
+    addTearDown(() async {
+      await pendingController.close();
+      await cubit.close();
+    });
+
+    await cubit.pickImage(ImageSource.camera);
+    expect(cubit.state.isAnalyzing, isTrue);
+    expect(fileStorage.files, isNotEmpty);
+
+    await cubit.clearCapturedImage();
+    expect(cubit.state.isAnalyzing, isFalse);
+    expect(cubit.state.hasActiveImage, isFalse);
+    expect(cubit.state.scanHistory, isEmpty);
+    expect(fileStorage.files, isEmpty);
+  });
 }

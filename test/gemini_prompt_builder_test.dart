@@ -6,19 +6,21 @@ import 'package:lensiq/services/gemini_prompt_builder.dart';
 void main() {
   const builder = GeminiPromptBuilder();
 
-  test('Builds prompts for all AnalysisMode values with language and length', () {
+  test('Builds prompts for all AnalysisMode and AiLanguage values', () {
     for (final mode in AnalysisMode.values) {
-      final spec = builder.build(
-        mode: mode,
-        language: AiLanguage.bengali,
-        outputLength: OutputLength.short,
-      );
+      for (final language in AiLanguage.values) {
+        final spec = builder.build(
+          mode: mode,
+          language: language,
+          outputLength: OutputLength.short,
+        );
 
-      expect(spec.systemInstruction, contains('HIGHLIGHT:'));
-      expect(spec.systemInstruction, contains('Markdown'));
-      expect(spec.systemInstruction, contains('Bengali'));
-      expect(spec.systemInstruction, contains('concise'));
-      expect(spec.userPrompt, contains(mode.label));
+        expect(spec.systemInstruction, contains('HIGHLIGHT:'));
+        expect(spec.systemInstruction, contains('Markdown'));
+        expect(spec.systemInstruction, contains(language.label));
+        expect(spec.systemInstruction, contains('concise'));
+        expect(spec.userPrompt, contains(mode.label));
+      }
     }
   });
 

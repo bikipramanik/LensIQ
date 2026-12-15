@@ -224,4 +224,58 @@ void main() {
       ),
     );
   });
+
+  test('streamAnalyzeImage maps network ClientException and TimeoutException', () async {
+    final networkErrorService = GeminiAiService(
+      envApiKeyOverride: 'env-key',
+      clientFactory: () => MockClient.streaming((_, _) async {
+        throw http.ClientException('Connection failed');
+      }),
+    );
+
+    await expectLater(
+      networkErrorService
+          .streamAnalyzeImage(
+            imageBytes: Uint8List.fromList([1, 2, 3]),
+            mode: AnalysisMode.solveAndExplain,
+            language: AiLanguage.english,
+            outputLength: OutputLength.detailed,
+            settingsApiKey: '',
+          )
+          .toList(),
+      throwsA(
+        isA<GeminiServiceException>().having(
+          (e) => e.kind,
+          'kind',
+          GeminiErrorKind.network,
+        ),
+      ),
+    );
+
+    final timeoutService = GeminiAiService(
+      envApiKeyOverride: 'env-key',
+      clientFactory: () => MockClient.streaming((_, _) async {
+        throw TimeoutException('Timed out');
+      }),
+    );
+
+    await expectLater(
+      timeoutService
+          .streamAnalyzeImage(
+            imageBytes: Uint8List.fromList([1, 2, 3]),
+            mode: AnalysisMode.solveAndExplain,
+            language: AiLanguage.english,
+            outputLength: OutputLength.detailed,
+            settingsApiKey: '',
+          )
+          .toList(),
+      throwsA(
+        isA<GeminiServiceException>().having(
+          (e) => e.kind,
+          'kind',
+          GeminiErrorKind.network,
+        ),
+      ),
+    );
+  });
 }
