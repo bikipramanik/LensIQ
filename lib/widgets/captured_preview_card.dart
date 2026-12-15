@@ -1,11 +1,21 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../theme/lensiq_theme.dart';
 import 'glass_container.dart';
 
-/// Middle floating glassmorphic card showing a captured notebook math & geometry preview.
+/// Middle floating glassmorphic card showing either a picked/captured image or
+/// the default notebook math & geometry preview.
 class CapturedPreviewCard extends StatelessWidget {
-  const CapturedPreviewCard({super.key});
+  const CapturedPreviewCard({
+    super.key,
+    this.imageBytes,
+    this.onClear,
+  });
+
+  final Uint8List? imageBytes;
+  final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) {
@@ -31,67 +41,96 @@ class CapturedPreviewCard extends StatelessWidget {
                   ],
                 ),
               ),
-              child: CustomPaint(
-                painter: _NotebookMathPainter(),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        flex: 3,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
+              child: imageBytes != null
+                  ? Image.memory(
+                      imageBytes!,
+                      width: double.infinity,
+                      height: 162,
+                      fit: BoxFit.cover,
+                    )
+                  : CustomPaint(
+                      painter: _NotebookMathPainter(),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+                        child: Row(
                           children: [
-                            Text(
-                              'Calculus — Definite Integral',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w500,
-                                color: LensIQColors.neonCyan.withValues(
-                                  alpha: 0.85,
-                                ),
-                                letterSpacing: 0.4,
+                            Expanded(
+                              flex: 3,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    'Calculus — Definite Integral',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: LensIQColors.neonCyan.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                      letterSpacing: 0.4,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  const Text(
+                                    '∫₀² (3x² + 2x) dx',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w600,
+                                      fontStyle: FontStyle.italic,
+                                      color: LensIQColors.textPrimary,
+                                      letterSpacing: 0.6,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Find area under curve [0, 2]',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: LensIQColors.textSecondary
+                                          .withValues(alpha: 0.85),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              '∫₀² (3x² + 2x) dx',
-                              style: TextStyle(
-                                fontSize: 20,
-                                fontWeight: FontWeight.w600,
-                                fontStyle: FontStyle.italic,
-                                color: LensIQColors.textPrimary,
-                                letterSpacing: 0.6,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Find area under curve [0, 2]',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: LensIQColors.textSecondary.withValues(
-                                  alpha: 0.85,
-                                ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 108,
+                              height: 108,
+                              child: CustomPaint(
+                                painter: _GeometryDiagramPainter(),
                               ),
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      SizedBox(
-                        width: 108,
-                        height: 108,
-                        child: CustomPaint(
-                          painter: _GeometryDiagramPainter(),
-                        ),
-                      ),
-                    ],
+                    ),
+            ),
+          ),
+          if (imageBytes != null && onClear != null)
+            Positioned(
+              top: 10,
+              left: 10,
+              child: GestureDetector(
+                onTap: onClear,
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: LensIQColors.bgDeep.withValues(alpha: 0.78),
+                    border: Border.all(
+                      color: LensIQColors.neonViolet.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: const Icon(
+                    Icons.close_rounded,
+                    size: 14,
+                    color: LensIQColors.textPrimary,
                   ),
                 ),
               ),
             ),
-          ),
           // 'Captured' tag
           Positioned(
             top: 10,

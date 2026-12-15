@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 /// Supported smart analysis modes shown in the horizontal mode selector.
@@ -35,17 +37,24 @@ class LensState {
     this.selectedMode = AnalysisMode.solveAndExplain,
     this.selectedTabIndex = 0,
     this.activeInsightAction,
+    this.capturedImageBytes,
+    this.capturedImageName,
   });
 
   final AnalysisMode selectedMode;
   final int selectedTabIndex;
   final String? activeInsightAction;
+  final Uint8List? capturedImageBytes;
+  final String? capturedImageName;
 
   LensState copyWith({
     AnalysisMode? selectedMode,
     int? selectedTabIndex,
     String? activeInsightAction,
     bool clearInsightAction = false,
+    Uint8List? capturedImageBytes,
+    String? capturedImageName,
+    bool clearCapturedImage = false,
   }) {
     return LensState(
       selectedMode: selectedMode ?? this.selectedMode,
@@ -53,6 +62,12 @@ class LensState {
       activeInsightAction: clearInsightAction
           ? null
           : (activeInsightAction ?? this.activeInsightAction),
+      capturedImageBytes: clearCapturedImage
+          ? null
+          : (capturedImageBytes ?? this.capturedImageBytes),
+      capturedImageName: clearCapturedImage
+          ? null
+          : (capturedImageName ?? this.capturedImageName),
     );
   }
 
@@ -63,9 +78,16 @@ class LensState {
           runtimeType == other.runtimeType &&
           selectedMode == other.selectedMode &&
           selectedTabIndex == other.selectedTabIndex &&
-          activeInsightAction == other.activeInsightAction;
+          activeInsightAction == other.activeInsightAction &&
+          capturedImageBytes == other.capturedImageBytes &&
+          capturedImageName == other.capturedImageName;
 
   @override
-  int get hashCode =>
-      Object.hash(selectedMode, selectedTabIndex, activeInsightAction);
+  int get hashCode => Object.hash(
+        selectedMode,
+        selectedTabIndex,
+        activeInsightAction,
+        capturedImageBytes,
+        capturedImageName,
+      );
 }

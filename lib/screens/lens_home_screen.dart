@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../cubit/lens_cubit.dart';
 import '../cubit/lens_state.dart';
@@ -26,10 +27,28 @@ class LensHomeScreen extends StatelessWidget {
       );
   }
 
+  Future<void> _pickImage(BuildContext context, ImageSource source) async {
+    final error = await context.read<LensCubit>().pickImage(source);
+    if (error != null && context.mounted) {
+      _showUiNotice(context, error);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: LensIQColors.bgDeep,
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        surfaceTintColor: Colors.transparent,
+        toolbarHeight: 64,
+        titleSpacing: 0,
+        centerTitle: false,
+        title: const _TopBrandHeader(),
+      ),
       body: CosmicBackground(
         child: BlocBuilder<LensCubit, LensState>(
           builder: (context, state) {
@@ -44,17 +63,18 @@ class LensHomeScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const SizedBox(height: 10),
-                          const _TopBrandHeader(),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 8),
                           ModeSelector(
                             selectedMode: state.selectedMode,
                             onModeSelected: cubit.selectMode,
                           ),
                           const SizedBox(height: 18),
-                          const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 20),
-                            child: CapturedPreviewCard(),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: CapturedPreviewCard(
+                              imageBytes: state.capturedImageBytes,
+                              onClear: cubit.clearCapturedImage,
+                            ),
                           ),
                           const SizedBox(height: 16),
                           Padding(
@@ -76,10 +96,8 @@ class LensHomeScreen extends StatelessWidget {
                 BottomActionSection(
                   selectedTabIndex: state.selectedTabIndex,
                   onTabSelected: cubit.selectTab,
-                  onSnapPhoto: () =>
-                      _showUiNotice(context, 'Camera capture UI'),
-                  onUpload: () =>
-                      _showUiNotice(context, 'Gallery upload UI'),
+                  onSnapPhoto: () => _pickImage(context, ImageSource.camera),
+                  onUpload: () => _pickImage(context, ImageSource.gallery),
                 ),
               ],
             );
