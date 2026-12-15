@@ -18,6 +18,7 @@ class ScanHistoryItem {
     this.imagePath,
     this.customPrompt,
     this.isBookmarked = false,
+    this.isAiGenerated = false,
   });
 
   final String id;
@@ -38,6 +39,9 @@ class ScanHistoryItem {
 
   final bool isBookmarked;
 
+  /// Whether [answer] was produced by live Gemini AI (false for legacy/mock items).
+  final bool isAiGenerated;
+
   bool get hasImage =>
       (imageBytes != null && imageBytes!.isNotEmpty) ||
       (imagePath != null && imagePath!.isNotEmpty);
@@ -56,6 +60,7 @@ class ScanHistoryItem {
     String? customPrompt,
     bool clearCustomPrompt = false,
     bool? isBookmarked,
+    bool? isAiGenerated,
   }) {
     return ScanHistoryItem(
       id: id,
@@ -69,6 +74,7 @@ class ScanHistoryItem {
       customPrompt:
           clearCustomPrompt ? null : (customPrompt ?? this.customPrompt),
       isBookmarked: isBookmarked ?? this.isBookmarked,
+      isAiGenerated: isAiGenerated ?? this.isAiGenerated,
     );
   }
 
@@ -91,6 +97,7 @@ class ScanHistoryItem {
       if (customPrompt != null && customPrompt!.isNotEmpty)
         'customPrompt': customPrompt,
       'isBookmarked': isBookmarked,
+      'isAiGenerated': isAiGenerated,
     };
   }
 
@@ -124,6 +131,7 @@ class ScanHistoryItem {
       imagePath: json['imagePath'] as String?,
       customPrompt: json['customPrompt'] as String?,
       isBookmarked: json['isBookmarked'] as bool? ?? false,
+      isAiGenerated: json['isAiGenerated'] as bool? ?? false,
     );
   }
 
@@ -141,7 +149,8 @@ class ScanHistoryItem {
           listEquals(imageBytes, other.imageBytes) &&
           imagePath == other.imagePath &&
           customPrompt == other.customPrompt &&
-          isBookmarked == other.isBookmarked;
+          isBookmarked == other.isBookmarked &&
+          isAiGenerated == other.isAiGenerated;
 
   @override
   int get hashCode => Object.hash(
@@ -157,5 +166,6 @@ class ScanHistoryItem {
         imagePath,
         customPrompt,
         isBookmarked,
+        isAiGenerated,
       );
 }

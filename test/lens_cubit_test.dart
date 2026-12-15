@@ -65,6 +65,26 @@ class _FakeSecureStore extends SecureKeyValueStore {
   Future<void> write(String key, String value) async => values[key] = value;
 }
 
+GeminiAiService _mockSuccessGemini() {
+  return GeminiAiService(
+    envApiKeyOverride: 'test-key',
+    clientFactory: () => MockClient.streaming((_, _) async {
+      final sse = 'data: ${jsonEncode({
+        'candidates': [
+          {
+            'content': {
+              'parts': [
+                {'text': 'HIGHLIGHT: Summary ready\n\n- Key point'},
+              ],
+            },
+          },
+        ],
+      })}\n\ndata: [DONE]\n\n';
+      return http.StreamedResponse(Stream.value(utf8.encode(sse)), 200);
+    }),
+  );
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -178,12 +198,14 @@ void main() {
         secureStore: _FakeSecureStore(),
         isWebOverride: false,
       ),
+      geminiService: _mockSuccessGemini(),
       autoLoad: false,
     );
     addTearDown(cubit.close);
 
     final loadFuture = cubit.loadHistory();
     await cubit.pickImage(ImageSource.camera);
+    await Future<void>.delayed(Duration.zero);
     expect(cubit.state.scanHistory.length, 1);
 
     completer.complete([
@@ -214,11 +236,13 @@ void main() {
         secureStore: _FakeSecureStore(),
         isWebOverride: false,
       ),
+      geminiService: _mockSuccessGemini(),
       autoLoad: false,
     );
     addTearDown(cubit.close);
 
     await cubit.pickImage(ImageSource.gallery);
+    await Future<void>.delayed(Duration.zero);
     final scanId = cubit.state.activeScanId!;
     final savedPath = cubit.state.capturedImagePath!;
     expect(fileStorage.files.containsKey(savedPath), isTrue);
@@ -285,11 +309,13 @@ void main() {
         secureStore: _FakeSecureStore(),
         isWebOverride: false,
       ),
+      geminiService: _mockSuccessGemini(),
       autoLoad: false,
     );
     addTearDown(cubit.close);
 
     await cubit.pickImage(ImageSource.camera);
+    await Future<void>.delayed(Duration.zero);
     expect(fileStorage.files, isNotEmpty);
 
     await cubit.clearHistory();
@@ -346,12 +372,16 @@ void main() {
 
     await cubit.pickImage(ImageSource.camera);
     expect(cubit.state.isAnalyzing, isTrue);
+    // Incomplete streaming response must not be saved to history yet
+    expect(cubit.state.scanHistory, isEmpty);
 
     // Switch mode before first stream finishes -> cancels first, runs second
     await cubit.selectMode(AnalysisMode.extractData);
     expect(cubit.state.isAnalyzing, isFalse);
     expect(cubit.state.streamedHighlight, 'Second mode result');
+    expect(cubit.state.scanHistory.length, 1);
     expect(cubit.state.scanHistory.first.answer, '**Done**');
+    expect(cubit.state.scanHistory.first.isAiGenerated, isTrue);
 
     // Switching tabs must NOT trigger extra API calls
     final callsBeforeTabSwitch = apiCalls;
@@ -385,5 +415,7 @@ void main() {
     expect(cubit.state.isMissingApiKeyError, isTrue);
     expect(cubit.state.errorMessage, contains('Settings'));
     expect(cubit.buildCurrentInsight().isMockPreview, isFalse);
+    // Failed analysis must not leave an empty/incomplete scan in history
+    expect(cubit.state.scanHistory, isEmpty);
   });
 }

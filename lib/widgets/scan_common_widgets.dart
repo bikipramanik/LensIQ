@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/scan_history_item.dart';
@@ -618,14 +619,42 @@ class ScanDetailSheet extends StatelessWidget {
                           ),
                         ],
                         const SizedBox(height: 12),
-                        SelectableText(
-                          item.answer,
-                          style: const TextStyle(
-                            fontSize: 13.5,
-                            height: 1.45,
-                            color: LensIQColors.textSecondary,
+                        if (item.isAiGenerated)
+                          MarkdownBody(
+                            data: item.answer,
+                            selectable: true,
+                            styleSheet: MarkdownStyleSheet(
+                              p: const TextStyle(
+                                fontSize: 13.5,
+                                height: 1.45,
+                                color: LensIQColors.textSecondary,
+                              ),
+                              strong: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: LensIQColors.textPrimary,
+                              ),
+                              listBullet: const TextStyle(
+                                fontSize: 13.5,
+                                color: LensIQColors.neonCyan,
+                              ),
+                              code: TextStyle(
+                                fontFamily: 'monospace',
+                                fontSize: 12.5,
+                                color: LensIQColors.neonCyan,
+                                backgroundColor:
+                                    LensIQColors.bgDeep.withValues(alpha: 0.7),
+                              ),
+                            ),
+                          )
+                        else
+                          SelectableText(
+                            item.answer,
+                            style: const TextStyle(
+                              fontSize: 13.5,
+                              height: 1.45,
+                              color: LensIQColors.textSecondary,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),

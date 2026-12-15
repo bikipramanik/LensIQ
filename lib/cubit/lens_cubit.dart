@@ -225,8 +225,9 @@ class LensCubit extends Cubit<LensState> {
           active.mode == state.selectedMode &&
           active.answer.trim().isNotEmpty &&
           state.errorMessage == null) {
-        final isLegacyMock = active.answer.contains('Mock Preview') ||
-            active.answer.contains('requires Gemini AI');
+        final isLegacyMock = !active.isAiGenerated &&
+            (active.answer.contains('Mock Preview') ||
+                active.answer.contains('requires Gemini AI'));
         if (!isLegacyMock) {
           return AiInsightContent.fromGeminiResult(
             mode: active.mode,
@@ -447,6 +448,7 @@ class LensCubit extends Cubit<LensState> {
                 ? customPrompt.trim()
                 : null,
         clearCustomPrompt: mode != AnalysisMode.askAnything,
+        isAiGenerated: true,
       );
       final candidate = state.scanHistory
           .map((item) => item.id == activeItem.id ? updatedItem : item)
@@ -473,6 +475,7 @@ class LensCubit extends Cubit<LensState> {
                 ? customPrompt.trim()
                 : null,
         clearCustomPrompt: mode != AnalysisMode.askAnything,
+        isAiGenerated: true,
       );
       final candidate = state.scanHistory
           .map((item) => item.id == existingMatch.id ? updatedItem : item)
@@ -514,6 +517,7 @@ class LensCubit extends Cubit<LensState> {
           mode == AnalysisMode.askAnything && customPrompt.trim().isNotEmpty
               ? customPrompt.trim()
               : null,
+      isAiGenerated: true,
     );
     _sessionScanId = newItem.id;
     _historyClearedByUser = false;
@@ -557,8 +561,9 @@ class LensCubit extends Cubit<LensState> {
     final existingMatch = _findMatchingScanForMode(mode);
     if (existingMatch != null &&
         existingMatch.answer.trim().isNotEmpty &&
-        !existingMatch.answer.contains('Mock Preview') &&
-        !existingMatch.answer.contains('requires Gemini AI')) {
+        (existingMatch.isAiGenerated ||
+            (!existingMatch.answer.contains('Mock Preview') &&
+                !existingMatch.answer.contains('requires Gemini AI')))) {
       emit(
         state.copyWith(
           selectedMode: mode,
@@ -664,19 +669,7 @@ class LensCubit extends Cubit<LensState> {
         preferredName: file.name,
       );
 
-      final newItem = _buildHistoryItem(
-        id: scanId,
-        createdAt: now,
-        bytes: savedPath == null ? bytes : null,
-        imagePath: savedPath,
-        fileName: file.name,
-        mode: state.selectedMode,
-      );
-      _sessionScanId = newItem.id;
-      _historyClearedByUser = false;
-
-      final candidateHistory = [newItem, ...state.scanHistory];
-      final policy = _historyStorage.applyRetentionPolicy(candidateHistory);
+      _sessionScanId = null;
 
       if (!isClosed) {
         emit(
@@ -684,8 +677,7 @@ class LensCubit extends Cubit<LensState> {
             capturedImageBytes: bytes,
             capturedImageName: file.name,
             capturedImagePath: savedPath,
-            activeScanId: newItem.id,
-            scanHistory: policy.retained,
+            clearActiveScanId: true,
             isLoadingImage: false,
             clearStreamedResponse: true,
             clearInsightAction: true,
@@ -695,7 +687,6 @@ class LensCubit extends Cubit<LensState> {
         );
       }
 
-      await _persistHistory(candidateHistory);
       if (!isClosed) {
         unawaited(analyzeCurrentImage());
       }
@@ -718,6 +709,14 @@ class LensCubit extends Cubit<LensState> {
   Future<void> clearCapturedImage() async {
     await _cancelActiveAnalysis();
     if (isClosed) return;
+
+    final orphanPath = state.capturedImagePath;
+    if (orphanPath != null &&
+        orphanPath.isNotEmpty &&
+        !state.scanHistory.any((item) => item.imagePath == orphanPath)) {
+      await _imageFileStorage.deleteImage(orphanPath);
+    }
+
     _sessionScanId = null;
     emit(
       state.copyWith(
@@ -816,6 +815,13 @@ class LensCubit extends Cubit<LensState> {
     }
 
     final currentInsight = buildCurrentInsight();
+    if (state.isAnalyzing ||
+        (state.hasActiveImage &&
+            state.errorMessage != null &&
+            currentInsight.formattedCopyText.trim().isEmpty)) {
+      return false;
+    }
+
     final newItem = ScanHistoryItem(
       id: scanId,
       mode: state.selectedMode,
@@ -831,6 +837,7 @@ class LensCubit extends Cubit<LensState> {
           ? state.customPrompt.trim()
           : null,
       isBookmarked: true,
+      isAiGenerated: !currentInsight.isMockPreview,
     );
     _historyClearedByUser = false;
 
@@ -965,32 +972,6 @@ class LensCubit extends Cubit<LensState> {
     } catch (_) {
       return items;
     }
-  }
-
-  ScanHistoryItem _buildHistoryItem({
-    required String id,
-    required DateTime createdAt,
-    required Uint8List? bytes,
-    String? imagePath,
-    required String fileName,
-    required AnalysisMode mode,
-    bool isBookmarked = false,
-  }) {
-    return ScanHistoryItem(
-      id: id,
-      mode: mode,
-      title: fileName.isNotEmpty ? fileName : 'Captured Scan',
-      highlight: 'Analyzing in ${mode.label} mode...',
-      answer: '',
-      createdAt: createdAt,
-      imageBytes: bytes,
-      imagePath: imagePath,
-      customPrompt: mode == AnalysisMode.askAnything &&
-              state.customPrompt.trim().isNotEmpty
-          ? state.customPrompt.trim()
-          : null,
-      isBookmarked: isBookmarked,
-    );
   }
 
   String _defaultTitleForMode(AnalysisMode mode) {
