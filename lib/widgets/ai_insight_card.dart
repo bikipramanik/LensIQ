@@ -98,63 +98,74 @@ class _AiInsightCardState extends State<AiInsightCard> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              ShaderMask(
-                shaderCallback: (bounds) =>
-                    LensIQColors.primaryGlowGradient.createShader(bounds),
-                child: const Text(
-                  '✦ AI Insight',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    letterSpacing: 0.2,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 7,
-                  vertical: 2,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  color: LensIQColors.surfaceGlassLight,
-                  border: Border.all(
-                    color: LensIQColors.neonCyan.withValues(alpha: 0.35),
-                  ),
-                ),
-                child: Text(
-                  badgeLabel,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w600,
-                    color: LensIQColors.neonCyan,
-                  ),
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  color: LensIQColors.neonViolet.withValues(alpha: 0.18),
-                  border: Border.all(
-                    color: LensIQColors.neonViolet.withValues(alpha: 0.4),
-                  ),
-                ),
-                child: Text(
-                  content.mode.label,
-                  style: const TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: LensIQColors.textSecondary,
-                  ),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ShaderMask(
+                      shaderCallback: (bounds) =>
+                          LensIQColors.primaryGlowGradient.createShader(bounds),
+                      child: const Text(
+                        '✦ AI Insight',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        color: LensIQColors.surfaceGlassLight,
+                        border: Border.all(
+                          color: LensIQColors.neonCyan.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        badgeLabel,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: LensIQColors.neonCyan,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        color: LensIQColors.neonViolet.withValues(alpha: 0.18),
+                        border: Border.all(
+                          color: LensIQColors.neonViolet.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        content.mode.label,
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: LensIQColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               if (widget.onBookmarkTap != null) ...[
-                const SizedBox(width: 2),
+                const SizedBox(width: 4),
                 Tooltip(
                   message: widget.isBookmarked
                       ? 'Remove from Saved Insights'
